@@ -94,6 +94,12 @@ export class InputManager {
       case 'KeyR':
         this.emit('resetPlayer');
         break;
+      case 'KeyT':
+        this.emit('cycleLighting');
+        break;
+      case 'KeyB':
+        this.emit('togglePostFX');
+        break;
 
       // Floor Isolation Hotkeys (Dollhouse Overview)
       case 'Digit1':

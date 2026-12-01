@@ -32,10 +32,10 @@ export const GLOBAL_PARAMS = {
 };
 
 export const PLAYER_CONFIG = {
-  radius: 0.5,                           // Collision cylinder radius (1.0 ft diameter, realistic human profile)
-  height: 5.8,                           // Total human height in feet (5'10")
-  eyeHeight: 5.3,                        // Camera offset from feet
-  speed: 10.5,                           // Walk speed in ft/sec (comfortable pace for scaled space)
+  radius: 0.45 * WORLD_SCALE,            // Collision cylinder radius (~11" shoulder half-width scaled with world)
+  height: 5.8 * WORLD_SCALE,             // Total human height (5'10" matching PlayerAvatar TOTAL_H)
+  eyeHeight: 5.3 * WORLD_SCALE,          // Camera offset from feet (5'4" realistic human eye level)
+  speed: 7.5 * WORLD_SCALE,              // Comfortable architectural tour pace in scaled world units/sec
   sprintMultiplier: 1.75,                // Sprint multiplier
   stepMaxHeight: 1.40 * WORLD_SCALE,     // Maximum step height human can climb (comfortable riser climbing)
   groundSnapSpeed: 22.0,                 // Smoothing factor for floor elevation
