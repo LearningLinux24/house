@@ -310,7 +310,7 @@ export class PlayerAvatar {
   }
 
   // ── Main update ───────────────────────────────────────────────────────────
-  update(delta, playerPos, feetElev, cameraYaw, isMoving, povMode, isOrbitMode) {
+  update(delta, playerPos, feetElev, cameraYaw, isMoving, povMode, isOrbitMode, isClimbing = false) {
     // Visibility: hidden in first-person walk, visible in 3rd person or orbit
     const shouldBeVisible = isOrbitMode || povMode !== 'first_person';
     this.rootGroup.visible = shouldBeVisible;
@@ -339,8 +339,15 @@ export class PlayerAvatar {
       return;
     }
 
-    // Normal standing / walking: root at feet / ground level, facing camera yaw
+    // Normal standing / walking / ladder climbing
     this.rootGroup.position.set(playerPos.x, feetElev, playerPos.z);
+    if (isClimbing) {
+      // Face rungs (-X direction = rotation.y +PI/2)
+      this.rootGroup.rotation.set(0, Math.PI / 2, 0);
+      this._animateClimb(dt);
+      return;
+    }
+
     this.rootGroup.rotation.set(0, cameraYaw, 0);
 
     if (isMoving) {
@@ -348,6 +355,21 @@ export class PlayerAvatar {
     } else {
       this._animateIdle(dt);
     }
+  }
+
+  _animateClimb(dt) {
+    this.walkTimer += dt * 7.5;
+    const t = this.walkTimer;
+    const legLift = Math.sin(t) * 0.55;
+    this.leftLegGroup.rotation.x = 0.35 + legLift;
+    this.rightLegGroup.rotation.x = 0.35 - legLift;
+    this.leftKneeGroup.rotation.x = -0.65 - legLift * 0.4;
+    this.rightKneeGroup.rotation.x = -0.65 + legLift * 0.4;
+    const armReach = Math.sin(t) * 0.45;
+    this.leftArmGroup.rotation.x = -1.75 - armReach;
+    this.rightArmGroup.rotation.x = -1.75 + armReach;
+    this.leftElbowGroup.rotation.x = -0.6;
+    this.rightElbowGroup.rotation.x = -0.6;
   }
 
   _animateWalk(dt) {

@@ -11,6 +11,12 @@ export class Player {
     this.velocityY = 0;
     this.isGrounded = true;
 
+    // Gym Roof Water-Tank Ladder state
+    this.ladderState = 'none'; // 'none' | 'climbing' | 'auto_up' | 'auto_down' | 'mounting_top' | 'dismounting_top'
+    this.ladderPrompt = null;
+    this.ladderPhaseTimer = 0;
+    this._ladderDismountStartX = 0;
+
     // Reusable scratch objects to eliminate per-frame GC allocations
     this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
     this._forward = new THREE.Vector3();
@@ -19,8 +25,194 @@ export class Player {
     this._up = new THREE.Vector3(0, 1, 0);
   }
 
-  update(delta, input, camera) {
+  get isClimbingLadder() {
+    return this.ladderState !== 'none';
+  }
+
+  _getLadderZoneInfo() {
+    const s = this.collision ? this.collision.scale : PLAYER_CONFIG.height / 5.8;
+    const xs = this.position.x / s;
+    const ys = -this.position.z / s;
+    const elevS = this.feetElevation / s;
+
+    const nearBottom =
+      elevS >= 21.5 && elevS <= 24.0 &&
+      xs >= 14.70 && xs <= 16.95 &&
+      ys >= 17.20 && ys <= 19.90;
+
+    const nearTop =
+      elevS >= 31.0 && elevS <= 33.2 &&
+      xs >= 11.75 && xs <= 14.35 &&
+      ys >= 17.20 && ys <= 19.90;
+
+    return { s, xs, ys, elevS, nearBottom, nearTop };
+  }
+
+  triggerLadderInteract(ui) {
+    const { s, nearBottom, nearTop } = this._getLadderZoneInfo();
+
+    if (this.ladderState === 'none') {
+      if (nearBottom) {
+        this.ladderState = 'auto_up';
+        this.isGrounded = false;
+        this.velocityY = 0;
+        this.feetElevation = Math.max(22.65 * s, this.feetElevation);
+        if (ui) ui.showToast('🪜 Climbing up to Water Tank Deck...', 2000);
+        return true;
+      }
+      if (nearTop) {
+        this.ladderState = 'dismounting_top';
+        this.ladderPhaseTimer = 0;
+        this._ladderDismountStartX = this.position.x;
+        this.isGrounded = false;
+        this.velocityY = 0;
+        if (ui) ui.showToast('🪜 Climbing down to Terrace...', 2000);
+        return true;
+      }
+      return false;
+    }
+
+    // Pressing E again while climbing toggles auto direction or steps off at base
+    if (this.ladderState === 'auto_up' || (this.ladderState === 'climbing' && this.feetElevation < 24.0 * s)) {
+      this.ladderState = 'auto_down';
+    } else if (this.ladderState === 'auto_down') {
+      this.ladderState = 'auto_up';
+    }
+    return true;
+  }
+
+  _updateLadderState(dt, input, camera) {
+    const s = this.collision ? this.collision.scale : PLAYER_CONFIG.height / 5.8;
+    const ladderClimbX = 15.22 * s;
+    const ladderClimbZ = -18.55 * s;
+    const terraceReleaseX = 15.85 * s;
+    const roofStandX = 13.05 * s;
+    const terraceElev = 22.50 * s;
+    const roofElev = 32.00 * s;
+    const parapetClearElev = 33.45 * s;
+
+    if (this.ladderState === 'mounting_top') {
+      this.ladderPhaseTimer += dt;
+      const t = Math.min(1, this.ladderPhaseTimer / 0.36);
+      const smooth = t * t * (3 - 2 * t);
+      this.position.x = THREE.MathUtils.lerp(ladderClimbX, roofStandX, smooth);
+      this.position.z = ladderClimbZ;
+      this.feetElevation = Math.sin(t * Math.PI) * 0.45 * s + THREE.MathUtils.lerp(parapetClearElev, roofElev, smooth);
+      this.position.y = this.feetElevation + this.config.eyeHeight;
+      if (t >= 1) {
+        this.position.x = roofStandX;
+        this.feetElevation = roofElev;
+        this.position.y = this.feetElevation + this.config.eyeHeight;
+        this.isGrounded = true;
+        this.velocityY = 0;
+        this.ladderState = 'none';
+      }
+      return;
+    }
+
+    if (this.ladderState === 'dismounting_top') {
+      this.ladderPhaseTimer += dt;
+      const t = Math.min(1, this.ladderPhaseTimer / 0.38);
+      const smooth = t * t * (3 - 2 * t);
+      this.position.x = THREE.MathUtils.lerp(this._ladderDismountStartX, ladderClimbX, smooth);
+      this.position.z = THREE.MathUtils.lerp(this.position.z, ladderClimbZ, Math.min(1, dt * 12));
+      this.feetElevation = Math.sin(t * Math.PI) * 1.45 * s + THREE.MathUtils.lerp(roofElev, parapetClearElev - 0.5 * s, smooth);
+      this.position.y = this.feetElevation + this.config.eyeHeight;
+      if (t >= 1) {
+        this.position.x = ladderClimbX;
+        this.position.z = ladderClimbZ;
+        this.feetElevation = parapetClearElev - 0.5 * s;
+        this.ladderState = 'auto_down';
+      }
+      return;
+    }
+
+    // Vertical rung climbing ('climbing' | 'auto_up' | 'auto_down')
+    this.position.x = THREE.MathUtils.lerp(this.position.x, ladderClimbX, Math.min(1, dt * 14));
+    this.position.z = THREE.MathUtils.lerp(this.position.z, ladderClimbZ, Math.min(1, dt * 14));
+
+    const climbSpeed = 5.4 * s;
+    const goUpInput = input.keys.forward || input.keys.jump || (input.moveVector && input.moveVector.y < -0.2);
+    const goDownInput = input.keys.backward || (input.moveVector && input.moveVector.y > 0.2);
+
+    if (this.ladderState === 'auto_up' && goDownInput) {
+      this.ladderState = 'climbing';
+    } else if (this.ladderState === 'auto_down' && goUpInput) {
+      this.ladderState = 'climbing';
+    }
+
+    let climbVel = 0;
+    if (this.ladderState === 'auto_up') climbVel = climbSpeed;
+    else if (this.ladderState === 'auto_down') climbVel = -climbSpeed;
+    else if (goUpInput) climbVel = climbSpeed;
+    else if (goDownInput) climbVel = -climbSpeed;
+
+    this.feetElevation += climbVel * dt;
+
+    // Reached top parapet clearance -> step onto Gym Water-Tank Roof
+    if (this.feetElevation >= parapetClearElev && climbVel >= 0) {
+      this.feetElevation = parapetClearElev;
+      this.ladderState = 'mounting_top';
+      this.ladderPhaseTimer = 0;
+      this.ladderPrompt = null;
+      return;
+    }
+
+    // Reached bottom terrace floor -> dismount onto Terrace
+    if (this.feetElevation <= terraceElev && climbVel < 0) {
+      this.feetElevation = terraceElev;
+      this.position.x = terraceReleaseX;
+      this.position.z = ladderClimbZ;
+      this.isGrounded = true;
+      this.velocityY = 0;
+      this.ladderState = 'none';
+    }
+
+    // Update camera direction hint cleanly + position height
+    this.ladderPrompt = '[W/S] Climb Rungs • [E] Reverse';
+    this.position.y = this.feetElevation + this.config.eyeHeight;
+  }
+
+  update(delta, input, camera, yawOverride = null) {
     const dt = Math.min(delta, 0.05);
+
+    if (this.ladderState !== 'none') {
+      this._updateLadderState(dt, input, camera);
+      return;
+    }
+
+    const { s, xs, nearBottom, nearTop } = this._getLadderZoneInfo();
+    this.ladderPrompt = nearBottom
+      ? '[E] Climb Up Water-Tank Ladder (or W on rungs)'
+      : (nearTop ? '[E] Climb Down Ladder to Terrace' : null);
+
+    let effectiveYaw = yawOverride;
+    if (effectiveYaw === null || effectiveYaw === undefined) {
+      this._euler.setFromQuaternion(camera.quaternion);
+      effectiveYaw = this._euler.y;
+    }
+
+    // Allow manual walk-on onto ladder when pressing Forward toward rungs at base, or Jump at top rung opening
+    if (nearBottom && xs <= 15.85 && (input.keys.forward || input.keys.jump)) {
+      const fwdX = -Math.sin(effectiveYaw);
+      if (fwdX < -0.25 || input.keys.jump) {
+        this.ladderState = 'climbing';
+        this.isGrounded = false;
+        this.velocityY = 0;
+        this.feetElevation = Math.max(22.65 * s, this.feetElevation);
+        this._updateLadderState(dt, input, camera);
+        return;
+      }
+    }
+    if (nearTop && xs >= 13.35 && input.keys.jump) {
+      this.ladderState = 'dismounting_top';
+      this.ladderPhaseTimer = 0;
+      this._ladderDismountStartX = this.position.x;
+      this.isGrounded = false;
+      this.velocityY = 0;
+      this._updateLadderState(dt, input, camera);
+      return;
+    }
     const hasMoveVector = input.moveVector && (Math.abs(input.moveVector.x) > 0.05 || Math.abs(input.moveVector.y) > 0.05);
     const isMoving = hasMoveVector || input.keys.forward || input.keys.backward || input.keys.left || input.keys.right;
     const speed = input.keys.sprint ? this.config.speed * this.config.sprintMultiplier : this.config.speed;
@@ -58,11 +250,9 @@ export class Player {
         moveX *= factor;
         moveZ *= factor;
 
-        // Extract horizontal camera yaw direction
-        this._euler.setFromQuaternion(camera.quaternion);
-
-        this._forward.set(0, 0, -1).applyAxisAngle(this._up, this._euler.y);
-        this._right.set(1, 0, 0).applyAxisAngle(this._up, this._euler.y);
+        // Use player heading yaw (unwrapped in 3rd-person front POV)
+        this._forward.set(0, 0, -1).applyAxisAngle(this._up, effectiveYaw);
+        this._right.set(1, 0, 0).applyAxisAngle(this._up, effectiveYaw);
 
         this._moveDir.set(0, 0, 0)
           .addScaledVector(this._forward, -moveZ)

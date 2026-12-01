@@ -71,6 +71,7 @@ export class CameraController {
 
     // ── Reusable scratch objects ─────────────────────────────────────────
     this._fwd   = new THREE.Vector3();
+    this._pivot = new THREE.Vector3();
     this._ray   = new THREE.Ray();
     this._box3  = new THREE.Box3();
     this._hit   = new THREE.Vector3();
@@ -81,12 +82,16 @@ export class CameraController {
   getPOVLabel() { return POV_LABELS[this.getPOVMode()]; }
 
   /**
-   * Returns the horizontal (yaw) angle of the camera.
-   * Used for minimap direction, avatar orientation, movement direction.
+   * Returns the horizontal (yaw) angle of the player's forward heading.
+   * In THIRD_PERSON_FRONT, the camera faces back at the avatar (+PI), so we
+   * unwrap +PI to keep avatar facing, minimap, and WASD movement aligned.
    */
   getYaw() {
     const euler = new THREE.Euler(0, 0, 0, 'YXZ');
     euler.setFromQuaternion(this.camera.quaternion);
+    if (!this.isOrbitMode && this.getPOVMode() === POV_MODES.THIRD_PERSON_FRONT) {
+      return euler.y + Math.PI;
+    }
     return euler.y;
   }
 
@@ -98,9 +103,29 @@ export class CameraController {
       this.setMode(false);
       return this.getPOVLabel();
     }
+    const prevMode = this.getPOVMode();
     this.currentPOVIndex = (this.currentPOVIndex + 1) % this.povModes.length;
+    const nextMode = this.getPOVMode();
+
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+    euler.setFromQuaternion(this.camera.quaternion);
+
+    if (prevMode === POV_MODES.FIRST_PERSON && nextMode === POV_MODES.THIRD_PERSON_BACK) {
+      // Slightly incline down on entry so player sees full avatar cleanly
+      if (euler.x > -0.14) euler.x = -0.18;
+    } else if (nextMode === POV_MODES.THIRD_PERSON_FRONT && prevMode !== POV_MODES.THIRD_PERSON_FRONT) {
+      // Orbit 180° once to face the avatar front cleanly (no per-frame lookAt flip)
+      euler.y += Math.PI;
+      euler.x = -0.12;
+    } else if (prevMode === POV_MODES.THIRD_PERSON_FRONT && nextMode !== POV_MODES.THIRD_PERSON_FRONT) {
+      // Restore facing forward on return to First-Person / Back view
+      euler.y += Math.PI;
+      euler.x = nextMode === POV_MODES.FIRST_PERSON ? 0 : -0.18;
+    }
+    this.camera.quaternion.setFromEuler(euler);
+
     const label = this.getPOVLabel();
-    this.povChangeListeners.forEach(cb => cb(this.getPOVMode(), label));
+    this.povChangeListeners.forEach(cb => cb(nextMode, label));
     return label;
   }
 
@@ -170,42 +195,24 @@ export class CameraController {
       // handles rotation — just keep position in sync.
       this.camera.position.copy(eyePos);
 
-    } else if (mode === POV_MODES.THIRD_PERSON_BACK) {
-      // ── Chase cam (behind + above) ──────────────────────────────────────
-      // Boom vector: start from eye, go backwards along camera's -forward (= camera's +Z)
-      this._fwd.set(0, 0, 1).applyQuaternion(this.camera.quaternion); // camera's backward
-      this._fwd.y = 0;
-      this._fwd.normalize();
+    } else {
+      // Both THIRD_PERSON_BACK and THIRD_PERSON_FRONT offset behind the camera's
+      // own local +Z axis from a head/shoulder pivot so mouse pitch & yaw orbit
+      // seamlessly with PointerLockControls (no per-frame lookAt 180° strobe).
+      const isFront = mode === POV_MODES.THIRD_PERSON_FRONT;
+      const maxDist = isFront ? BOOM_FRONT_DIST : BOOM_BACK_DIST;
+      const pivotY = eyePos.y + (isFront ? 0.05 : 0.25) * WORLD_SCALE;
+      this._pivot.set(eyePos.x, pivotY, eyePos.z);
 
-      const dist = this._clampBoom(
-        eyePos, this._fwd, BOOM_BACK_DIST, collisionSystem
-      );
+      this._fwd.set(0, 0, 1).applyQuaternion(this.camera.quaternion).normalize();
+      const dist = this._clampBoom(this._pivot, this._fwd, maxDist, collisionSystem);
 
+      const minCamY = player.feetElevation + 0.55 * WORLD_SCALE;
       this.camera.position.set(
-        eyePos.x + this._fwd.x * dist,
-        eyePos.y + BOOM_BACK_HEIGHT,
-        eyePos.z + this._fwd.z * dist
+        this._pivot.x + this._fwd.x * dist,
+        Math.max(minCamY, this._pivot.y + this._fwd.y * dist + (isFront ? 0.12 : 0.30) * WORLD_SCALE),
+        this._pivot.z + this._fwd.z * dist
       );
-      // Look at the avatar's upper body / head level
-      this.camera.lookAt(eyePos.x, eyePos.y - 0.3 * WORLD_SCALE, eyePos.z);
-
-    } else if (mode === POV_MODES.THIRD_PERSON_FRONT) {
-      // ── Selfie / face cam (in front of player) ───────────────────────────
-      this._fwd.set(0, 0, -1).applyQuaternion(this.camera.quaternion); // camera's forward
-      this._fwd.y = 0;
-      this._fwd.normalize();
-
-      const dist = this._clampBoom(
-        eyePos, this._fwd, BOOM_FRONT_DIST, collisionSystem
-      );
-
-      this.camera.position.set(
-        eyePos.x + this._fwd.x * dist,
-        eyePos.y + BOOM_FRONT_HEIGHT,
-        eyePos.z + this._fwd.z * dist
-      );
-      // Look back toward player face
-      this.camera.lookAt(eyePos.x, eyePos.y + 0.1 * WORLD_SCALE, eyePos.z);
     }
   }
 

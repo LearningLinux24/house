@@ -249,7 +249,7 @@ export class CollisionSystem {
     if (isTerrace) {
       return {
         id: 'TER',
-        name: 'Terrace (Open Air)'
+        name: playerElev >= 30.0 * this.scale ? 'Gym Roof & Water Tank Deck' : 'Terrace (Open Air)'
       };
     }
 

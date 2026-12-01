@@ -35,7 +35,7 @@ import {
 export class Engine {
   constructor(containerElement) {
     this.container = containerElement;
-    this.clock = new THREE.Clock();
+    this._lastTimeMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     // FPS calculation tracking
     this.frameCount = 0;
@@ -45,12 +45,17 @@ export class Engine {
     // 1. Scene, Camera & WebGL Renderer
     this.sceneManager = new SceneManager(this.container);
 
-    // 2. Lighting & Environment
-    this.lighting = new Lighting(this.sceneManager.scene);
-    this.environment = new Environment(this.sceneManager.scene);
+    // 2. Materials Manager (initializes cached Indian PBR canvas textures before builders)
+    const maxAniso = this.sceneManager.renderer.capabilities.getMaxAnisotropy();
+    this.materials = new MaterialManager(maxAniso);
 
-    // 3. Materials Manager
-    this.materials = new MaterialManager();
+    // Bind warm interior studio IBL to indoor mirrors, chrome taps, ceramics & granite
+    const interiorEnv = this.sceneManager.initInteriorEnvironment();
+    this.materials.setInteriorEnvMap(interiorEnv);
+
+    // 3. Lighting & Atmospheric Environment
+    this.lighting = new Lighting(this.sceneManager.scene);
+    this.environment = new Environment(this.sceneManager.scene, this.materials);
 
     // 4. House Structure Builder
     this.houseBuilder = new HouseBuilder(this.materials);
@@ -246,6 +251,11 @@ export class Engine {
     this.input.on('interact', () => this.handleInteraction());
     this.input.on('resetPlayer', () => this.resetPlayer());
     this.input.on('filterFloor', (filter) => this.setFloorFilter(filter));
+    this.input.on('cycleLighting', () => this.cycleLightingMood());
+    this.input.on('togglePostFX', () => {
+      const enabled = this.sceneManager.togglePostFX();
+      this.ui.showToast(`Cinema Glow (Bloom): ${enabled ? 'ON' : 'OFF (Ultra-Smooth 60 FPS)'}`);
+    });
     this.input.on('toggleKeybinds', () => this.ui.toggleKeybinds());
     this.input.on('closeKeybinds', () => {
       if (this.ui.isKeybindsModalOpen) {
@@ -276,12 +286,39 @@ export class Engine {
       }
     });
 
-    // Position initial camera
+    // Position initial camera & apply default Golden Morning atmosphere + outdoor IBL
     this.sceneManager.camera.position.copy(this.player.position);
+    this.applyLightingMood('golden', false);
+    this.sceneManager.warmupShaders();
 
     // Start Animation Loop
     this.animate = this.animate.bind(this);
     requestAnimationFrame(this.animate);
+  }
+
+  applyLightingMood(presetId, showToast = true) {
+    const preset = this.lighting.applyPreset(presetId);
+    if (this.environment && this.environment.applyLightingPreset) {
+      this.environment.applyLightingPreset(preset, this.lighting.sunDirection);
+      const skyCfg = this.environment.getSkyForPMREM();
+      this.sceneManager.updateOutdoorEnvironment(
+        skyCfg,
+        preset.hemiGround,
+        preset.envIntensity
+      );
+    }
+    this.sceneManager.setExposure(preset.exposure);
+    if (this.fitoutBuilder && this.fitoutBuilder.setInteriorLightMultiplier) {
+      this.fitoutBuilder.setInteriorLightMultiplier(preset.interiorMultiplier);
+    }
+    if (showToast && this.ui) {
+      this.ui.showToast(`☀️ Lighting Mood: ${preset.label} ([T] to cycle)`);
+    }
+  }
+
+  cycleLightingMood() {
+    const preset = this.lighting.cyclePreset();
+    this.applyLightingMood(preset.id, true);
   }
 
   toggleView() {
@@ -334,6 +371,8 @@ export class Engine {
     // Deliver interaction key to the arbitrated winner
     if (this.activeInteractSystem === 'vehicle' && this.vehicleManager) {
       this.vehicleManager.enterCar(this.player, this.avatar, this.cameraCtrl, this.ui);
+    } else if (this.activeInteractSystem === 'ladder' && this.player) {
+      this.player.triggerLadderInteract(this.ui);
     } else if (this.activeInteractSystem === 'furniture' && this.furnitureManager) {
       this.furnitureManager.interact(this.player, this.avatar, this.cameraCtrl, this.ui, this.promptsVisible);
     } else if (this.activeInteractSystem === 'curtain' && this.curtainManager) {
@@ -399,7 +438,9 @@ export class Engine {
   animate() {
     requestAnimationFrame(this.animate);
 
-    const delta = Math.min(this.clock.getDelta(), 0.1);
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const delta = Math.min((nowMs - this._lastTimeMs) / 1000, 0.1);
+    this._lastTimeMs = nowMs;
 
     // Track FPS
     this.frameCount++;
@@ -410,8 +451,12 @@ export class Engine {
       this.fpsTimer = 0;
     }
 
-    // Animate ceiling fan blades & dynamic light assignment
-    this.fitoutBuilder.update(delta, this.sceneManager.camera.position);
+    // Animate sky clouds, ceiling fans & pooled interior/TV lights
+    if (this.environment && this.environment.update) {
+      this.environment.update(delta);
+    }
+    const tvGlow = this.tvManager ? this.tvManager.getActiveGlowLight(this.sceneManager.camera.position) : null;
+    this.fitoutBuilder.update(delta, this.sceneManager.camera.position, tvGlow);
 
     // Update interactive doors (hinge swing lerping + reticle proximity targeting)
     const isFPActive = !this.cameraCtrl.isOrbitMode && (this.cameraCtrl.fpControls.isLocked || this.isTouchDevice);
@@ -514,6 +559,14 @@ export class Engine {
           prompt: this.vehicleManager.promptLabel
         });
       }
+      if (this.player && this.player.ladderPrompt) {
+        candidates.push({
+          system: 'ladder',
+          isDirectHit: true,
+          distance: 1.0,
+          prompt: this.player.ladderPrompt
+        });
+      }
     }
 
     // Direct raycast hit beats fallback; between direct hits (or between fallbacks), closest distance wins
@@ -552,8 +605,8 @@ export class Engine {
 
     if (!this.cameraCtrl.isOrbitMode && (this.cameraCtrl.fpControls.isLocked || this.isTouchDevice)) {
       if (!this.vehicleManager || !this.vehicleManager.isDriving) {
-        // Player movement — pass the actual camera as source of look direction
-        this.player.update(delta, this.input, this.sceneManager.camera);
+        // Player movement — use unwrapped camera heading so 3rd-person front walks naturally
+        this.player.update(delta, this.input, this.sceneManager.camera, this.cameraCtrl.getYaw());
 
         // Camera follows player (handles all 3 POV modes)
         this.cameraCtrl.update(this.player, delta, this.collision);
@@ -561,25 +614,29 @@ export class Engine {
     } else {
       // Orbit camera damping or idle camera update — only when NOT driving vehicle
       if (!this.vehicleManager || !this.vehicleManager.isDriving) {
+        if (this.player.isClimbingLadder && !this.cameraCtrl.isOrbitMode) {
+          this.player.update(delta, this.input, this.sceneManager.camera, this.cameraCtrl.getYaw());
+        }
         this.cameraCtrl.update(this.player, delta, this.collision);
       }
     }
 
     // Unified HUD & Minimap status update
     const zone = this.collision.getZoneAt(this.player.position.x, this.player.position.z, this.player.feetElevation);
+    const updatedYaw = this.cameraCtrl.getYaw();
     this.ui.updateHUD(
       zone.name,
       this.player.position.x,
       -this.player.position.z,
       this.player.feetElevation,
       this.currentFps,
-      cameraYaw
+      updatedYaw
     );
 
     this.ui.updateMinimap(
       this.player.position.x,
       -this.player.position.z,
-      cameraYaw,
+      updatedYaw,
       this.player.feetElevation
     );
 
@@ -589,10 +646,11 @@ export class Engine {
       delta,
       this.player.position,
       this.player.feetElevation,
-      cameraYaw,
+      updatedYaw,
       isMoving,
       isDrivingCockpit ? 'first_person' : this.cameraCtrl.getPOVMode(),
-      this.cameraCtrl.isOrbitMode
+      this.cameraCtrl.isOrbitMode,
+      this.player.isClimbingLadder
     );
     if (isDrivingCockpit) {
       this.avatar.rootGroup.visible = false;
