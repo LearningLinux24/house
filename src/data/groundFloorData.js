@@ -128,6 +128,12 @@ export const GROUND_FLOOR_DATA = {
     { id: 'T11', box: [30.125, 33.875, 11.700, 12.470, 1.500, 10.385], type: 'tread' },
     { id: 'T12', box: [30.125, 33.875, 12.470, 13.240, 1.500, 11.192], type: 'tread' },
 
+    // 7b. Ground->1F Staircase Grill / Railing Safety Colliders (along X = 30.20)
+    { id: 'STAIR-GF-RAIL-1', box: [30.100, 30.300,  4.000,  6.310, 1.500,  7.600], type: 'railing_collider' },
+    { id: 'STAIR-GF-RAIL-2', box: [30.100, 30.300,  6.310,  8.620, 4.200,  9.900], type: 'railing_collider' },
+    { id: 'STAIR-GF-RAIL-3', box: [30.100, 30.300,  8.620, 10.930, 6.600, 12.300], type: 'railing_collider' },
+    { id: 'STAIR-GF-RAIL-4', box: [30.100, 30.300, 10.930, 13.240, 9.000, 14.800], type: 'railing_collider' },
+
     // 8. Ceiling / Roof Slabs (leaves stair opening and duct opening clear)
     { id: 'SL1', box: [3.250, 27.625, 0.000, 24.000, 11.500, 12.000], type: 'slab' },
     { id: 'SL1-S', box: [27.625, 30.125, 0.000, 19.125, 11.500, 12.000], type: 'slab' },

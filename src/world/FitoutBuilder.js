@@ -4571,7 +4571,6 @@ export class FitoutBuilder {
     const whiteFlowerMat = this.materials.get('M-FLOWER-WHITE');
     const soilMat = this.materials.get('M-POT-SOIL');
     const brassMat = this.materials.get('M-BRASS');
-    const waterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.08, metalness: 0.15 });
     const glowMat = new THREE.MeshBasicMaterial({ color: 0xffe099 });
 
     // Helper: Curbed Turf Lawn Patch
@@ -4679,31 +4678,10 @@ export class FitoutBuilder {
     tray.position.set(22.3 * s, zFl + 1.16 * s, -17.9 * s);
     g.add(tray);
 
-    // 2. EAST-CENTER TERRACE WATER FOUNTAIN LAWN SANCTUARY (X: 31.4..38.4, Y: 14.8..22.6)
+    // 2. EAST-CENTER TERRACE MANICURED LAWN SANCTUARY (X: 31.5..38.3, Y: 15.0..22.5)
     addLawnBed(31.5, 38.3, 15.0, 22.5);
 
-    // Tiered Sandstone & Terracotta Fountain Feature centered at (34.9, 18.75)
-    const fx = 34.9 * s;
-    const fz = -18.75 * s;
-    const outerPool = new THREE.Mesh(new THREE.CylinderGeometry(1.75 * s, 1.95 * s, 0.55 * s, 24), stoneTrimMat);
-    outerPool.position.set(fx, zFl + 0.36 * s, fz);
-    outerPool.castShadow = true;
-    g.add(outerPool);
-    const waterPool = new THREE.Mesh(new THREE.CylinderGeometry(1.52 * s, 1.52 * s, 0.12 * s, 24), waterMat);
-    waterPool.position.set(fx, zFl + 0.60 * s, fz);
-    g.add(waterPool);
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * s, 0.44 * s, 1.15 * s, 16), brickMat);
-    pedestal.position.set(fx, zFl + 1.05 * s, fz);
-    g.add(pedestal);
-    const upperBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.92 * s, 0.42 * s, 0.36 * s, 20), brickMat);
-    upperBowl.position.set(fx, zFl + 1.65 * s, fz);
-    upperBowl.castShadow = true;
-    g.add(upperBowl);
-    const waterTop = new THREE.Mesh(new THREE.CylinderGeometry(0.76 * s, 0.76 * s, 0.06 * s, 18), waterMat);
-    waterTop.position.set(fx, zFl + 1.82 * s, fz);
-    g.add(waterTop);
-
-    // 4 Blooming Corner Shrub Mounds inside the Fountain Lawn
+    // 4 Blooming Corner Shrub Mounds inside the Lawn Bed
     [
       [32.2, 15.7, marigoldMat],
       [37.6, 15.7, roseMat],

@@ -154,10 +154,17 @@ export const FIRST_FLOOR_DATA = {
     { id: 'F-LIN-08', box: [ 0.500,  3.250, 11.375, 11.750, 19.000, 22.000], type: 'lintel' }, // Master bedroom to balcony door lintel (2.75 ft)
 
     // ─────────────────────────────────────────────────────────────────────
-    // Balcony Railing Safety Colliders (prevents walking off balcony edge)
+    // Balcony & Stair Grill Railing Safety Colliders
     // ─────────────────────────────────────────────────────────────────────
     { id: 'BAL-COL-S', box: [-0.750, 14.000, -0.750, -0.500, 12.000, 15.500], type: 'railing_collider' },
     { id: 'BAL-COL-W', box: [-0.750, -0.500, -0.750, 11.750, 12.000, 15.500], type: 'railing_collider' },
+    { id: 'STAIR-GR-S', box: [30.125, 33.875, 6.860,  7.040, 12.000, 15.200], type: 'railing_collider' },
+    { id: 'STAIR-GR-W', box: [29.985, 30.165, 7.000, 13.250, 12.000, 15.200], type: 'railing_collider' },
+    // 1F->Terrace Staircase Grill / Railing Safety Colliders (along X = 29.54)
+    { id: 'STAIR-FF-RAIL-1', box: [29.460, 29.660, 11.700, 13.850, 12.000, 18.200], type: 'railing_collider' },
+    { id: 'STAIR-FF-RAIL-2', box: [29.460, 29.660,  9.390, 11.700, 14.500, 20.400], type: 'railing_collider' },
+    { id: 'STAIR-FF-RAIL-3', box: [29.460, 29.660,  7.080,  9.390, 16.750, 22.600], type: 'railing_collider' },
+    { id: 'STAIR-FF-RAIL-4', box: [29.460, 29.660,  4.000,  7.080, 19.000, 25.500], type: 'railing_collider' },
 
     // ─────────────────────────────────────────────────────────────────────
     // STEP 4 · Upper Staircase — Lane A  (X = 26.375 to 29.625, ascending SOUTH)
