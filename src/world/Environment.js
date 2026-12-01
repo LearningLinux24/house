@@ -1,26 +1,22 @@
 import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
 import { WORLD_SCALE } from '../config/constants.js';
 
 /**
- * Environment & Colony Exterior Builder
- * Builds an authentic "unprepared colony" road network extending till world borders.
- * Features:
- *   - Interconnected road mesh: Front Main Avenue, Middle Sector Road, Outer Boundary Road,
- *     Rear Service Lane, Far West Lane, and multiple North-South cross-streets.
- *   - "Unprepared colony" character: Asymmetrical layout, staggered T-junctions, dead-end plot
- *     access spurs, asphalt patch repairs, unpaved gravel/earth shoulders (berms), speed breakers.
- *   - Plotted land demarcations: White RCC boundary corner pegs with painted tops, low raw brick
- *     marker walls, construction sand & gravel mounds.
- *   - Colony infrastructure: State Electricity Board RCC concrete poles with cross-arms, insulators,
- *     overhead wires, streetlights, 2-pole H-frame transformer, colony signboard, roadside trees.
+ * Environment & Plot Exterior Builder
+ * Phase 1: Atmospheric Sky Dome with animated clouds, textured terrain, and clean
+ * architectural grounding around D7, G1 & G2 thresholds.
+ * (Phase 2 upgrades outer avenues/plots into authentic Banaras Gullies.)
  */
 export class Environment {
-  constructor(scene) {
+  constructor(scene, materialManager = null) {
     this.scene = scene;
+    this.materials = materialManager;
     this.rootGroup = new THREE.Group();
     this.rootGroup.name = 'Environment_Colony_Root';
     this.scene.add(this.rootGroup);
 
+    this.sky = null;
     this.init();
   }
 
@@ -98,17 +94,67 @@ export class Environment {
   }
 
   initAtmosphere(s) {
-    const skyColor = new THREE.Color(0x87ceeb);
-    this.scene.background = skyColor;
-    this.scene.fog = new THREE.FogExp2(0x9bd2f0, 0.0016);
+    // Atmospheric Physical Sky Dome with Three.js native procedural clouds
+    this.sky = new Sky();
+    this.sky.scale.setScalar(1100 * s);
+    this.scene.add(this.sky);
+
+    this.scene.fog = new THREE.FogExp2(0xd9ccb8, 0.0011);
+  }
+
+  applyLightingPreset(preset, sunDirection) {
+    if (!this.sky || !preset) return;
+    const u = this.sky.material.uniforms;
+    u.turbidity.value = preset.sky.turbidity;
+    u.rayleigh.value = preset.sky.rayleigh;
+    u.mieCoefficient.value = preset.sky.mieCoefficient;
+    u.mieDirectionalG.value = preset.sky.mieDirectionalG;
+    if (sunDirection) {
+      u.sunPosition.value.copy(sunDirection);
+    }
+    if (u.cloudCoverage) u.cloudCoverage.value = preset.sky.cloudCoverage;
+    if (u.cloudDensity) u.cloudDensity.value = preset.sky.cloudDensity;
+    if (u.cloudElevation) u.cloudElevation.value = preset.sky.cloudElevation;
+
+    if (this.scene.fog) {
+      this.scene.fog.color.set(preset.fogColor);
+      this.scene.fog.density = preset.fogDensity;
+    }
+
+    if (this.mats?.lampGlow) {
+      this.mats.lampGlow.color.set(preset.id === 'evening' ? 0xffd27d : 0xfff3d4);
+    }
+  }
+
+  getSkyForPMREM() {
+    return {
+      skyMesh: this.sky,
+      fallbackSky: '#8ec5eb'
+    };
+  }
+
+  update(delta) {
+    if (this.sky?.material?.uniforms?.time) {
+      this.sky.material.uniforms.time.value += delta * 0.45;
+    }
   }
 
   initTerrain(s) {
-    // Expansive 1100x1100 ft landscape covering the entire world
+    // Expansive 1100x1100 ft textured ground substrate
     const groundGeo = new THREE.PlaneGeometry(1100 * s, 1100 * s);
+    const texGen = this.materials?.getTextureGenerator ? this.materials.getTextureGenerator() : null;
+    const grassTriplet = texGen ? texGen.getTriplet('lushGrass') : null;
+    let grassMap = null;
+    if (grassTriplet?.map) {
+      grassMap = grassTriplet.map.clone();
+      grassMap.repeat.set(95, 95);
+      grassMap.needsUpdate = true;
+    }
+
     const groundMat = new THREE.MeshStandardMaterial({
-      color: 0x546644,
-      roughness: 0.96,
+      color: 0x566b43,
+      map: grassMap,
+      roughness: 0.94,
       metalness: 0.0
     });
     const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -152,23 +198,49 @@ export class Environment {
     // Road 1: Front Colony Main Road (right in front of house plot, Z = 3.0s to 38.0s)
     addRoad('Road_Front_Main', centerX, 20.5 * s, spanX, 35.0 * s);
     addBerm(centerX, 39.5 * s, spanX, 3.0 * s);
-    addBerm(centerX, 1.5 * s, spanX, 3.0 * s);
+    // Split front berm cleanly around house frontage (X = -14s..52s stays clean and paved)
+    addBerm(-232.0 * s, 1.5 * s, 436.0 * s, 3.0 * s);
+    addBerm(301.0 * s, 1.5 * s, 498.0 * s, 3.0 * s);
 
-    // Driveway apron connecting garage ramp (X = 36.2s to 47.0s) smoothly into Front Road
-    const garageApronGeo = new THREE.PlaneGeometry(10.8 * s, 3.5 * s);
+    // Paver material for D7 Entrance Plaza & G1 Pedestrian Gate Walkway
+    const texGen = this.materials?.getTextureGenerator ? this.materials.getTextureGenerator() : null;
+    const paverTriplet = texGen ? texGen.getTriplet('cobblePaver') : null;
+    const paverMat = new THREE.MeshStandardMaterial({
+      color: 0xdcd2c2,
+      map: paverTriplet?.map || null,
+      bumpMap: paverTriplet?.bumpMap || null,
+      bumpScale: 0.015,
+      roughness: 0.78
+    });
+
+    // Driveway apron outside G2 threshold (Z = +0.55s to +4.0s, keeps closed G2 clear)
+    const garageApronGeo = new THREE.PlaneGeometry(11.0 * s, 3.45 * s);
     const garageApron = new THREE.Mesh(garageApronGeo, this.mats.asphalt);
     garageApron.rotation.x = -Math.PI / 2;
-    garageApron.position.set(41.6 * s, 0.007 * s, 1.75 * s);
+    garageApron.position.set(42.0 * s, 0.008 * s, 2.275 * s);
     garageApron.receiveShadow = true;
     roadGroup.add(garageApron);
 
-    // Pedestrian main entrance apron (X = -0.5s to 4.0s)
-    const gateApronGeo = new THREE.PlaneGeometry(4.5 * s, 3.5 * s);
-    const gateApron = new THREE.Mesh(gateApronGeo, this.mats.asphalt);
-    gateApron.rotation.x = -Math.PI / 2;
-    gateApron.position.set(1.75 * s, 0.007 * s, 1.75 * s);
-    gateApron.receiveShadow = true;
-    roadGroup.add(gateApron);
+    // Entrance Plaza at D7 Stairs (ST-EXT-S1..S3 sit at X = 27.25..33.0, Z = +0.75..+3.00)
+    const d7PlazaGeo = new THREE.PlaneGeometry(8.5 * s, 3.4 * s);
+    const d7Plaza = new THREE.Mesh(d7PlazaGeo, paverMat);
+    d7Plaza.rotation.x = -Math.PI / 2;
+    d7Plaza.position.set(30.125 * s, 0.009 * s, 1.70 * s);
+    d7Plaza.receiveShadow = true;
+    roadGroup.add(d7Plaza);
+
+    // Pedestrian Gate G1 Walkway (G1 opens West toward -X from X = -0.375, Z = -7.5..0)
+    const g1WalkWest = new THREE.Mesh(new THREE.PlaneGeometry(13.6 * s, 7.6 * s), paverMat);
+    g1WalkWest.rotation.x = -Math.PI / 2;
+    g1WalkWest.position.set(-7.175 * s, 0.009 * s, -3.75 * s);
+    g1WalkWest.receiveShadow = true;
+    roadGroup.add(g1WalkWest);
+
+    const g1WalkSouth = new THREE.Mesh(new THREE.PlaneGeometry(14.5 * s, 3.2 * s), paverMat);
+    g1WalkSouth.rotation.x = -Math.PI / 2;
+    g1WalkSouth.position.set(-6.75 * s, 0.009 * s, 1.60 * s);
+    g1WalkSouth.receiveShadow = true;
+    roadGroup.add(g1WalkSouth);
 
     // Road 2: Middle Sector Colony Road (Z = 125.0s to 155.0s)
     addRoad('Road_Middle_Sector', centerX, 140.0 * s, spanX, 30.0 * s);
@@ -329,46 +401,34 @@ export class Environment {
       roadGroup.add(dash);
     }
 
-    // Precast concrete culvert slabs spanning roadside drain crossings
+    // Precast concrete culvert slabs spanning roadside drain crossings (clear of closed G2 & D7 stairs)
     const culvertLocations = [
-      [41.6 * s, 0.4 * s, 12.0 * s, 2.2 * s],  // In front of garage apron
-      [1.75 * s, 0.4 * s, 5.0 * s, 2.2 * s],   // In front of main gate
-      [-23.0 * s, 38.5 * s, 19.0 * s, 2.8 * s],// House South Gali entrance
-      [86.0 * s, 38.5 * s, 29.0 * s, 3.0 * s]  // House North Boulevard entrance
+      [42.0 * s, 1.85 * s, 11.4 * s, 1.8 * s],  // Outside garage apron (Z >= 0.95s)
+      [-23.0 * s, 38.5 * s, 19.0 * s, 2.8 * s], // House South Gali entrance
+      [86.0 * s, 38.5 * s, 29.0 * s, 3.0 * s]   // House North Boulevard entrance
     ];
     culvertLocations.forEach(([cx, cz, cw, cl]) => {
-      const cGeo = new THREE.BoxGeometry(cw, 0.18 * s, cl);
+      const cGeo = new THREE.BoxGeometry(cw, 0.14 * s, cl);
       const culvert = new THREE.Mesh(cGeo, this.mats.concreteSlab);
-      culvert.position.set(cx, 0.09 * s, cz);
+      culvert.position.set(cx, 0.07 * s, cz);
       culvert.receiveShadow = true;
       culvert.castShadow = true;
       roadGroup.add(culvert);
     });
 
-    // Curbs along House frontage (protecting house boundary while keeping driveways open)
-    // Curb 1: West of Main Gate (X = -120s to -0.6s)
-    const curb1Len = 119.4 * s;
-    const curb1Geo = new THREE.BoxGeometry(curb1Len, 0.22 * s, 0.5 * s);
-    const curb1 = new THREE.Mesh(curb1Geo, this.mats.curb);
-    curb1.position.set((-120 * s + -0.6 * s) / 2, 0.11 * s, 0.5 * s);
-    curb1.receiveShadow = true;
-    roadGroup.add(curb1);
-
-    // Curb 2: Between Main Gate and Garage Driveway (X = 4.0s to 36.2s)
-    const curb2Len = 32.2 * s;
-    const curb2Geo = new THREE.BoxGeometry(curb2Len, 0.22 * s, 0.5 * s);
-    const curb2 = new THREE.Mesh(curb2Geo, this.mats.curb);
-    curb2.position.set((4.0 * s + 36.2 * s) / 2, 0.11 * s, 0.5 * s);
-    curb2.receiveShadow = true;
-    roadGroup.add(curb2);
-
-    // Curb 3: East of Garage Driveway (X = 47.0s to 71.0s)
-    const curb3Len = 24.0 * s;
-    const curb3Geo = new THREE.BoxGeometry(curb3Len, 0.22 * s, 0.5 * s);
-    const curb3 = new THREE.Mesh(curb3Geo, this.mats.curb);
-    curb3.position.set((47.0 * s + 71.0 * s) / 2, 0.11 * s, 0.5 * s);
-    curb3.receiveShadow = true;
-    roadGroup.add(curb3);
+    // Curbs along House frontage (cleanly gapped around G1 walkway, D7 entrance plaza & G2 driveway)
+    const addCurb = (x1, x2) => {
+      const len = (x2 - x1) * s;
+      const geo = new THREE.BoxGeometry(len, 0.22 * s, 0.5 * s);
+      const curb = new THREE.Mesh(geo, this.mats.curb);
+      curb.position.set(((x1 + x2) / 2) * s, 0.11 * s, 0.5 * s);
+      curb.receiveShadow = true;
+      roadGroup.add(curb);
+    };
+    addCurb(-120, -14.0);
+    addCurb(0.5, 25.8);
+    addCurb(34.5, 36.4);
+    addCurb(47.6, 71.0);
 
     this.rootGroup.add(roadGroup);
   }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_SCALE } from '../config/constants.js';
+import { mergeGroupByMaterial } from './GeometryBatcher.js';
 
 export const STORAGE_SPECS = {
   wardrobes: [
@@ -377,6 +378,8 @@ export class StorageManager {
       roughness: 0.50
     });
 
+    const trimMat = nightstandMat;
+
     // 1. Build Interactive Wardrobes / Almirahs
     STORAGE_SPECS.wardrobes.forEach(spec => {
       const [xmin, xmax, ymin, ymax, zmin, zmax] = spec.box;
@@ -438,6 +441,9 @@ export class StorageManager {
       railMesh.position.set(0, height * 0.22, 0);
       group.add(railMesh);
 
+      // Authentic lived-in wardrobe contents: hanging shirts/kurtas & folded garment stacks
+      this._populateWardrobeInterior(group, width - wallThick * 2, height, depth - wallThick * 2, s, handleMat);
+
       // ── Front Doors (Front face is at -depth/2) ──
       const doorW = (width - wallThick * 2) / 2;
       const doorH = height - wallThick * 2;
@@ -453,6 +459,7 @@ export class StorageManager {
       const leftDoorMesh = new THREE.Mesh(doorGeo, walnutMat);
       leftDoorMesh.position.set(doorW / 2, 0, 0); // leaf extends right from hinge
       leftDoorMesh.castShadow = true;
+      this._addShakerTrim(leftDoorMesh, doorW, doorH, doorThick, s, trimMat || interiorMat);
       leftPivot.add(leftDoorMesh);
 
       // Left Door Handle (vertical chrome bar with standoffs flush to door face)
@@ -476,6 +483,7 @@ export class StorageManager {
       const rightDoorMesh = new THREE.Mesh(doorGeo, walnutMat);
       rightDoorMesh.position.set(-doorW / 2, 0, 0); // leaf extends left from hinge
       rightDoorMesh.castShadow = true;
+      this._addShakerTrim(rightDoorMesh, doorW, doorH, doorThick, s, trimMat || interiorMat);
       rightPivot.add(rightDoorMesh);
 
       // Right Door Handle (vertical chrome bar with standoffs flush to door face)
@@ -593,6 +601,7 @@ export class StorageManager {
       const leftDoorMesh = new THREE.Mesh(doorGeo, greyLaminateMat);
       leftDoorMesh.position.set(doorW / 2, 0, 0);
       leftDoorMesh.castShadow = true;
+      this._addShakerTrim(leftDoorMesh, doorW, doorH, doorThick, s, handleMat);
       leftPivot.add(leftDoorMesh);
 
       // Handle on left door near right meeting stile
@@ -620,6 +629,7 @@ export class StorageManager {
         rightDoorMesh = new THREE.Mesh(rDoorGeo, greyLaminateMat);
         rightDoorMesh.position.set(-doorW / 2, 0, 0);
         rightDoorMesh.castShadow = true;
+        this._addShakerTrim(rightDoorMesh, doorW, doorH, doorThick, s, handleMat);
         rightPivot.add(rightDoorMesh);
 
         // Handle on right door near left meeting stile
@@ -698,6 +708,23 @@ export class StorageManager {
       topMesh.castShadow = true;
       group.add(topMesh);
 
+      // Warm cozy Indian brass & linen bedside lamp on nightstand top
+      const lampBrass = this.materials.get('M-BRASS') || handleMat;
+      const shadeMat = new THREE.MeshStandardMaterial({
+        color: '#f5ead6',
+        emissive: '#ffcf86',
+        emissiveIntensity: 0.42,
+        roughness: 0.85,
+        side: THREE.DoubleSide
+      });
+      const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.22 * s, 0.06 * s, 12), lampBrass);
+      lampBase.position.set(0, height / 2 + 0.03 * s, 0);
+      const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * s, 0.04 * s, 0.42 * s, 10), lampBrass);
+      lampStem.position.set(0, height / 2 + 0.25 * s, 0);
+      const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * s, 0.34 * s, 0.42 * s, 14, 1, false), shadeMat);
+      lampShade.position.set(0, height / 2 + 0.56 * s, 0);
+      group.add(lampBase, lampStem, lampShade);
+
       // Bottom panel
       const btmGeo = new THREE.BoxGeometry(width, wallThick, depth);
       const btmMesh = new THREE.Mesh(btmGeo, nightstandMat);
@@ -733,6 +760,12 @@ export class StorageManager {
           group.add(sMesh);
         });
       }
+
+      // Clean open cubby shelf divider separating top surface from drawer box
+      const divGeo = new THREE.BoxGeometry(width - wallThick * 2, wallThick * 0.75, depth - wallThick * 2);
+      const divMesh = new THREE.Mesh(divGeo, nightstandMat);
+      divMesh.position.set(0, height * 0.305, 0);
+      group.add(divMesh);
 
       // ── Sliding Drawer Assembly ──
       const drawerW = width - wallThick * 2.4;
@@ -1366,6 +1399,80 @@ export class StorageManager {
       const isVisible = (filter === 'all') || (it.floor === filter);
       it.group.visible = isVisible;
     });
+  }
+
+  /**
+   * Adds subtle recessed architectural shaker rail & stile moldings to cabinet doors.
+   */
+  _addShakerTrim(doorMesh, w, h, thick, s, trimMat) {
+    const border = Math.min(0.11 * s, w * 0.14);
+    const relief = 0.012 * s;
+    const zFront = -thick / 2 - relief / 2;
+    const trimGroup = new THREE.Group();
+
+    const hRailGeo = new THREE.BoxGeometry(w * 0.94, border, relief);
+    [-h / 2 + border * 0.75, h / 2 - border * 0.75].forEach(ry => {
+      const m = new THREE.Mesh(hRailGeo, trimMat);
+      m.position.set(0, ry, zFront);
+      trimGroup.add(m);
+    });
+
+    const vStileGeo = new THREE.BoxGeometry(border, h - border * 1.5, relief);
+    [-w / 2 + border * 0.75, w / 2 - border * 0.75].forEach(rx => {
+      const m = new THREE.Mesh(vStileGeo, trimMat);
+      m.position.set(rx, 0, zFront);
+      trimGroup.add(m);
+    });
+
+    mergeGroupByMaterial(trimGroup);
+    doorMesh.add(trimGroup);
+  }
+
+  /**
+   * Adds realistic hanging clothes along the rail and folded garment stacks on shelves
+   * inside bedroom wardrobes (batched per material to keep draw calls low).
+   */
+  _populateWardrobeInterior(group, innerW, height, innerD, s, hookMat) {
+    const palette = [0x9e3b33, 0x2f536e, 0xe8dfd0, 0x5c755e, 0xd49b42, 0x4b4e57];
+    const mats = palette.map(col => new THREE.MeshStandardMaterial({ color: col, roughness: 0.88 }));
+    const batch = new THREE.Group();
+
+    const railY = height * 0.22;
+    const bodyGeo = new THREE.BoxGeometry(0.11 * s, height * 0.34, Math.min(innerD * 0.70, 1.15 * s));
+    const hookGeo = new THREE.CylinderGeometry(0.01 * s, 0.01 * s, 0.10 * s, 6);
+
+    const count = Math.max(4, Math.floor(innerW / (0.36 * s)));
+    const startX = -innerW * 0.40;
+    const spanX = innerW * 0.80;
+    for (let i = 0; i < count; i++) {
+      const gx = startX + (spanX * i) / Math.max(1, count - 1);
+      const hanger = new THREE.Mesh(hookGeo, hookMat);
+      hanger.position.set(gx, railY - 0.04 * s, 0);
+      batch.add(hanger);
+
+      const shirt = new THREE.Mesh(bodyGeo, mats[i % mats.length]);
+      shirt.position.set(gx, railY - 0.08 * s - height * 0.17, 0);
+      shirt.rotation.y = ((i % 3) - 1) * 0.04;
+      batch.add(shirt);
+    }
+
+    // Folded clothes stacks resting on lower shelf (-height * 0.25) and top shelf (+height * 0.28)
+    const foldGeo = new THREE.BoxGeometry(0.75 * s, 0.14 * s, Math.min(innerD * 0.65, 0.95 * s));
+    const stacksX = innerW > 3.5 * s ? [-innerW * 0.28, 0, innerW * 0.28] : [-innerW * 0.20, innerW * 0.20];
+    stacksX.forEach((sx, si) => {
+      for (let layer = 0; layer < 3; layer++) {
+        const fold = new THREE.Mesh(foldGeo, mats[(si * 3 + layer) % mats.length]);
+        fold.position.set(sx, -height * 0.25 + 0.09 * s + layer * 0.145 * s, 0);
+        batch.add(fold);
+      }
+      const topBox = new THREE.Mesh(foldGeo, mats[(si + 2) % mats.length]);
+      topBox.position.set(sx, height * 0.28 + 0.11 * s, 0);
+      topBox.scale.set(1.1, 1.3, 1.0);
+      batch.add(topBox);
+    });
+
+    mergeGroupByMaterial(batch);
+    group.add(batch);
   }
 
   getRoot() {

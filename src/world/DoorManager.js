@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_SCALE } from '../config/constants.js';
+import { mergeGroupByMaterial } from './GeometryBatcher.js';
 
 /**
  * 12 CAD-Accurate Interactive Residential Doors:
@@ -401,18 +402,13 @@ export class DoorManager {
       leafMesh.castShadow = true;
       leafMesh.receiveShadow = true;
 
-      // Architectural edge outline
-      const edgeGeo = new THREE.EdgesGeometry(geo);
-      const edgeMat = this.materials.getEdgeMaterial();
-      const edgeOutline = new THREE.LineSegments(edgeGeo, edgeMat);
-      leafMesh.add(edgeOutline);
-
-      // Modern Door Details (Gate vs Glazed Balcony vs Solid Flush Door)
+      // Modern Door Details (Gate vs Glazed Balcony vs Carved Panelled Teak/PVC Door)
       if (spec.isGate) {
         this.addGateDetails(leafMesh, spec, width, height, thickness, s);
       } else if (spec.isGlazed) {
         this.addGlazedBalconyDetails(leafMesh, spec, width, height, thickness, s);
       } else {
+        this.addPanelDoorDetails(leafMesh, spec, width, height, thickness, s);
         this.addDoorHandles(leafMesh, spec, width, thickness, s);
       }
 
@@ -567,6 +563,13 @@ export class DoorManager {
     movingGroup.name = `GarageMovingPanels_${spec.id}`;
     movingGroup.position.set(cx, baseY, cz);
 
+    // Light-tight recessed neoprene gap backing so outside light never sparkles through panel seams
+    const gapSealGeo = new THREE.BoxGeometry(width - 0.24 * s, height * 0.995, thickness * 0.38);
+    const gapSeal = new THREE.Mesh(gapSealGeo, msMat);
+    gapSeal.castShadow = false;
+    gapSeal.receiveShadow = true;
+    movingGroup.add(gapSeal);
+
     const numPanels = 5;
     const panelSpacing = 0.015 * s; // subtle joint groove between articulated panels
     const panelHeight = (height - (numPanels - 1) * panelSpacing) / numPanels;
@@ -583,9 +586,6 @@ export class DoorManager {
       pMesh.castShadow = true;
       pMesh.receiveShadow = true;
       movingGroup.add(pMesh);
-
-      const pEdge = new THREE.LineSegments(new THREE.EdgesGeometry(pGeo), edgeMat);
-      pMesh.add(pEdge);
 
       // Contemporary horizontal embossed grooves (2 per panel)
       [-panelHeight * 0.22, panelHeight * 0.22].forEach(grooveY => {
@@ -742,12 +742,6 @@ export class DoorManager {
       slatMesh.position.set(0, curY, 0);
       slatMesh.castShadow = true;
       group.add(slatMesh);
-
-      const slatEdge = new THREE.LineSegments(
-        new THREE.EdgesGeometry(slatGeo),
-        this.materials.getEdgeMaterial()
-      );
-      slatMesh.add(slatEdge);
     }
 
     // 3. Contemporary Vertical Stainless Steel Pull Handle Bar (on meeting stile)
@@ -824,8 +818,63 @@ export class DoorManager {
     this.addDoorHandles(leafMesh, spec, width, thickness, s);
   }
 
+  /**
+   * Adds classic Indian recessed panel trim moldings & brass/steel butt hinges
+   * to solid Burma teak and bathroom PVC doors.
+   */
+  addPanelDoorDetails(leafMesh, spec, width, height, thickness, s) {
+    const isPVC = spec.material === 'M-DOOR-PVC';
+    const trimMat = isPVC ? this.materials.get('M-LAMINATE-GREY') : this.materials.get('M-FRAME-WOOD');
+    const brassMat = this.materials.get(isPVC ? 'M-STEEL-SS' : 'M-BRASS');
+    const isAxisX = spec.axis === 'X';
+    const panelW = width * 0.70;
+    const panelThick = 0.014 * s;
+    const barW = 0.065 * s;
+
+    const detailGroup = new THREE.Group();
+
+    // Two architectural vertical panel reliefs on both sides of door leaf
+    [height * 0.20, -height * 0.22].forEach((py, idx) => {
+      const panelH = idx === 0 ? height * 0.36 : height * 0.30;
+      [-1, 1].forEach(side => {
+        const zFace = side * (thickness / 2 + panelThick / 2);
+        const railGeo = isAxisX
+          ? new THREE.BoxGeometry(panelW, barW, panelThick)
+          : new THREE.BoxGeometry(panelThick, barW, panelW);
+        const stileGeo = isAxisX
+          ? new THREE.BoxGeometry(barW, panelH, panelThick)
+          : new THREE.BoxGeometry(panelThick, panelH, barW);
+
+        [-panelH / 2, panelH / 2].forEach(ry => {
+          const r = new THREE.Mesh(railGeo, trimMat);
+          r.position.set(isAxisX ? 0 : zFace, py + ry, isAxisX ? zFace : 0);
+          detailGroup.add(r);
+        });
+        [-panelW / 2, panelW / 2].forEach(rx => {
+          const st = new THREE.Mesh(stileGeo, trimMat);
+          st.position.set(isAxisX ? rx : zFace, py, isAxisX ? zFace : rx);
+          detailGroup.add(st);
+        });
+      });
+    });
+
+    // Three metallic barrel hinges along the hinge stile
+    const hingeGeo = new THREE.CylinderGeometry(0.022 * s, 0.022 * s, 0.24 * s, 8);
+    const hingeSign = (spec.dir === '+X' || spec.dir === '+Y') ? -1 : 1;
+    const hingeOffset = hingeSign * (width / 2 - 0.01 * s);
+    [-height * 0.34, 0, height * 0.34].forEach(hy => {
+      const hm = new THREE.Mesh(hingeGeo, brassMat);
+      if (isAxisX) hm.position.set(hingeOffset, hy, 0);
+      else hm.position.set(0, hy, -hingeOffset);
+      detailGroup.add(hm);
+    });
+
+    mergeGroupByMaterial(detailGroup);
+    leafMesh.add(detailGroup);
+  }
+
   addDoorHandles(leafMesh, spec, width, thickness, s) {
-    const handleMat = this.materials.get('M-STEEL-SS');
+    const handleMat = this.materials.get(spec.material === 'M-DOOR-PVC' ? 'M-STEEL-SS' : 'M-BRASS');
     const handleY = -0.35 * s; // ~3.3 ft elevation from floor
     const latchOffset = 0.82 * (width / 2);
 

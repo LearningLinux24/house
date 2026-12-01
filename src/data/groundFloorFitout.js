@@ -522,7 +522,7 @@ export const GROUND_FLOOR_FITOUT = [
     name: 'East Electric Geyser 15L',
     category: 'furniture',
     type: 'sanitary',
-    box: [40.350, 41.250, 22.200, 23.100, 7.000, 8.400],
+    box: [40.350, 41.250, 19.700, 20.600, 7.000, 8.400],
     material: 'M-SANITARY-WHITE'
   },
   {
@@ -980,7 +980,7 @@ export const FITOUT_FANS = [
 // 15. CEILING LIGHTS SPECIFICATION (Z: 11.44 to 11.50)
 // ==========================================
 export const FITOUT_LIGHTS = [
-  { id: 'LT-1', name: 'Bedroom LED Panel', room: 'Bedroom', cx: 8.625, cy_spec: 16.500, sizeX: 2.0, sizeY: 2.0 },
+  { id: 'LT-1', name: 'Bedroom LED Panel', room: 'Bedroom', cx: 8.625, cy_spec: 17.100, sizeX: 2.0, sizeY: 2.0 },
   { id: 'LT-2', name: 'Lobby West LED Panel', room: 'Lobby', cx: 17.000, cy_spec: 17.000, sizeX: 2.0, sizeY: 2.0 },
   { id: 'LT-3', name: 'Lobby East LED Panel', room: 'Lobby', cx: 23.000, cy_spec: 17.000, sizeX: 2.0, sizeY: 2.0 },
   { id: 'LT-4', name: 'Kitchen LED Panel', room: 'Kitchen', cx: 20.000, cy_spec: 7.875, sizeX: 2.0, sizeY: 2.0 },

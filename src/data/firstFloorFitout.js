@@ -292,7 +292,7 @@ const BATHROOM_2 = [
   { id: 'B2-02', name: 'Basin bowl 1.75×1.3 ft',           category: 'furniture', type: 'furniture', box: [38.000, 39.750, 21.950, 23.250, 14.000, 14.750], material: 'M-SANITARY-WHITE' },
   { id: 'B2-03', name: 'Basin pedestal',                   category: 'furniture', type: 'furniture', box: [38.500, 39.250, 22.500, 23.000, 12.000, 14.000], material: 'M-SANITARY-WHITE' },
   { id: 'B2-04', name: 'Mirror 1.5×2 ft above basin',     category: 'furniture', type: 'furniture', box: [38.100, 39.600, 23.150, 23.250, 16.000, 18.000], material: 'M-MIRROR' },
-  { id: 'B2-05', name: 'Electric geyser 15L east wall',   category: 'furniture', type: 'furniture', box: [38.975, 39.875, 22.200, 23.100, 17.500, 18.900], material: 'M-SANITARY-WHITE' },
+  { id: 'B2-05', name: 'Electric geyser 15L east wall',   category: 'furniture', type: 'furniture', box: [38.975, 39.875, 19.700, 20.600, 17.500, 18.900], material: 'M-SANITARY-WHITE' },
   { id: 'B2-06', name: 'Shower head',                     category: 'furniture', type: 'furniture', box: [33.650, 34.150, 22.300, 22.800, 18.350, 18.400], material: 'M-CHROME' },
   { id: 'B2-07', name: 'Shower arm',                      category: 'furniture', type: 'furniture', box: [33.800, 34.000, 22.800, 23.250, 18.400, 18.500], material: 'M-CHROME' },
   { id: 'B2-08', name: 'Shower mixer valve',              category: 'furniture', type: 'furniture', box: [33.700, 34.100, 23.100, 23.250, 15.300, 15.600], material: 'M-CHROME' },
@@ -345,7 +345,10 @@ const LOBBY = [
 // 8.7  Hallway (F12)
 const HALLWAY = [
   { id: 'HW-01', name: 'Vanity base cabinet 2×3.75 ft',  category: 'furniture', type: 'furniture', box: [34.250, 36.250, 3.000, 6.750, 12.000, 14.600], material: 'M-LAMINATE-GREY' },
-  { id: 'HW-02', name: 'Granite vanity top',             category: 'furniture', type: 'furniture', box: [34.250, 36.325, 3.000, 6.750, 14.600, 14.750], material: 'M-GRANITE-BLACK' },
+  { id: 'HW-02-S', name: 'Granite vanity top south',     category: 'furniture', type: 'furniture', box: [34.250, 36.325, 3.000, 4.050, 14.600, 14.750], material: 'M-GRANITE-BLACK' },
+  { id: 'HW-02-N', name: 'Granite vanity top north',     category: 'furniture', type: 'furniture', box: [34.250, 36.325, 5.650, 6.750, 14.600, 14.750], material: 'M-GRANITE-BLACK' },
+  { id: 'HW-02-W', name: 'Granite vanity top west rear', category: 'furniture', type: 'furniture', box: [34.250, 34.500, 4.050, 5.650, 14.600, 14.750], material: 'M-GRANITE-BLACK' },
+  { id: 'HW-02-E', name: 'Granite vanity top east lip',  category: 'furniture', type: 'furniture', box: [35.900, 36.325, 4.050, 5.650, 14.600, 14.750], material: 'M-GRANITE-BLACK' },
   { id: 'HW-03', name: 'Wash basin bowl 1.4×1.6 ft',    category: 'furniture', type: 'furniture', box: [34.500, 35.900, 4.050, 5.650, 14.000, 14.750], material: 'M-SANITARY-WHITE' },
   { id: 'HW-04', name: 'Basin tap',                     category: 'furniture', type: 'furniture', box: [34.300, 34.600, 4.700, 5.000, 14.750, 15.400], material: 'M-CHROME' },
   { id: 'HW-05', name: 'Mirror 2.1×2.5 ft west wall',   category: 'furniture', type: 'furniture', box: [34.250, 34.350, 3.800, 5.900, 16.000, 18.500], material: 'M-MIRROR' },
@@ -934,7 +937,7 @@ export const FIRST_FLOOR_FITOUT = [
 
 export const FF_FANS = [
   { id: 'FN-F1', name: 'Master bedroom fan',          room: 'Master Bedroom', cx:  6.800, cy_spec: 17.500, ceilZ: 22.0 },
-  { id: 'FN-F2', name: 'Lobby living area fan',       room: 'Lobby',          cx: 21.000, cy_spec:  6.500, ceilZ: 22.0 },
+  { id: 'FN-F2', name: 'Lobby living area fan',       room: 'Lobby',          cx: 20.000, cy_spec:  6.000, ceilZ: 22.0 },
   { id: 'FN-F3', name: 'Lobby dining area fan',       room: 'Lobby',          cx: 20.000, cy_spec: 13.500, ceilZ: 22.0 },
   { id: 'FN-F4', name: 'Child bedroom fan',           room: 'Child Bedroom',  cx: 45.000, cy_spec: 16.500, ceilZ: 22.0 },
   { id: 'FN-F5', name: 'Mandir fan',                  room: 'Mandir',         cx: 44.750, cy_spec:  4.500, ceilZ: 22.0 },
@@ -943,30 +946,33 @@ export const FF_FANS = [
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SECTION 9.2 – CEILING LIGHTS (18 LED panels)
+// SECTION 9.2 – CEILING LIGHTS (20 LED panels, clear of all ceiling fan sweeps)
 // ceilZ = 22.0 (unscaled) — panels sit at Z 21.94–22.00.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const FF_LIGHTS = [
-  { id: 'LT-F1',  name: 'Master bedroom LED',    room: 'Master Bedroom', cx:  6.800, cy_spec: 20.500, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
+  { id: 'LT-F1',  name: 'Master bedroom LED',    room: 'Master Bedroom', cx:  6.800, cy_spec: 21.300, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
   { id: 'LT-F2',  name: 'Kitchen LED',           room: 'Kitchen',        cx:  8.625, cy_spec:  8.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
-  { id: 'LT-F3',  name: 'Lobby SW LED',          room: 'Lobby',          cx: 17.500, cy_spec:  6.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
-  { id: 'LT-F4',  name: 'Lobby SE LED',          room: 'Lobby',          cx: 22.500, cy_spec:  6.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
-  { id: 'LT-F5',  name: 'Lobby dining W LED',    room: 'Lobby',          cx: 17.500, cy_spec: 14.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
-  { id: 'LT-F6',  name: 'Lobby dining E LED',    room: 'Lobby',          cx: 22.500, cy_spec: 14.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
+  { id: 'LT-F3',  name: 'Lobby SW LED',          room: 'Lobby',          cx: 16.000, cy_spec:  6.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
+  { id: 'LT-F4',  name: 'Lobby SE LED',          room: 'Lobby',          cx: 24.000, cy_spec:  6.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
+  { id: 'LT-F5',  name: 'Lobby dining W LED',    room: 'Lobby',          cx: 16.000, cy_spec: 14.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
+  { id: 'LT-F6',  name: 'Lobby dining E LED',    room: 'Lobby',          cx: 24.000, cy_spec: 14.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
   { id: 'LT-F7',  name: 'Lobby north LED',       room: 'Lobby',          cx: 20.000, cy_spec: 17.500, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
   { id: 'LT-F8',  name: 'North gallery W LED',   room: 'Gallery',        cx: 29.000, cy_spec: 16.900, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
   { id: 'LT-F9',  name: 'North gallery E LED',   room: 'Gallery',        cx: 32.500, cy_spec: 16.900, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
   { id: 'LT-F10', name: 'Hallway south LED',     room: 'Hallway',        cx: 37.000, cy_spec:  4.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
   { id: 'LT-F11', name: 'Hallway centre LED',    room: 'Hallway',        cx: 37.000, cy_spec: 10.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
   { id: 'LT-F12', name: 'Hallway north LED',     room: 'Hallway',        cx: 37.000, cy_spec: 16.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
-  { id: 'LT-F13', name: 'Child bedroom LED',     room: 'Child Bedroom',  cx: 45.000, cy_spec: 19.500, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
-  { id: 'LT-F14', name: 'Mandir LED',            room: 'Mandir',         cx: 44.750, cy_spec:  6.500, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
+  { id: 'LT-F13', name: 'Child bedroom LED',     room: 'Child Bedroom',  cx: 45.000, cy_spec: 20.800, sizeX: 2.0, sizeY: 2.0, ceilZ: 22.0 },
+  { id: 'LT-F14', name: 'Mandir W LED',          room: 'Mandir',         cx: 41.750, cy_spec:  7.400, sizeX: 1.5, sizeY: 1.5, ceilZ: 22.0 },
+  { id: 'LT-F14B',name: 'Mandir E LED',          room: 'Mandir',         cx: 47.750, cy_spec:  7.400, sizeX: 1.5, sizeY: 1.5, ceilZ: 22.0 },
   { id: 'LT-F15', name: 'Basin niche LED',       room: 'Basin Niche',    cx: 15.600, cy_spec: 21.000, sizeX: 1.0, sizeY: 1.0, ceilZ: 22.0 },
   { id: 'LT-F16', name: 'Bathroom 1 LED',        room: 'Bathroom 1',     cx: 22.125, cy_spec: 21.250, sizeX: 1.0, sizeY: 1.0, ceilZ: 22.0 },
   { id: 'LT-F17', name: 'Bathroom 2 LED',        room: 'Bathroom 2',     cx: 36.375, cy_spec: 21.250, sizeX: 1.0, sizeY: 1.0, ceilZ: 22.0 },
   { id: 'LT-F18', name: 'South balcony bulkhead',room: 'Balcony',        cx:  6.800, cy_spec:  2.000, sizeX: 1.0, sizeY: 0.5, ceilZ: 22.0 },
-  { id: 'LT-GYM-1', name: 'Gym LED Panel 1',     room: 'Terrace Gym & Yoga Studio', cx: 7.000, cy_spec: 6.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 31.5 },
-  { id: 'LT-GYM-2', name: 'Gym LED Panel 2',     room: 'Terrace Gym & Yoga Studio', cx: 7.000, cy_spec: 12.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 31.5 },
-  { id: 'LT-GYM-3', name: 'Yoga LED Panel 3',    room: 'Terrace Gym & Yoga Studio', cx: 7.000, cy_spec: 18.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 31.5 },
+  { id: 'LT-GYM-1', name: 'Gym LED Panel West-S',  room: 'Terrace Gym & Yoga Studio', cx:  3.000, cy_spec:  6.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 31.5 },
+  { id: 'LT-GYM-2', name: 'Gym LED Panel Center',  room: 'Terrace Gym & Yoga Studio', cx:  7.000, cy_spec: 11.750, sizeX: 2.0, sizeY: 2.0, ceilZ: 31.5 },
+  { id: 'LT-GYM-3', name: 'Yoga LED Panel West-N', room: 'Terrace Gym & Yoga Studio', cx:  3.000, cy_spec: 17.500, sizeX: 2.0, sizeY: 2.0, ceilZ: 31.5 },
+  { id: 'LT-GYM-4', name: 'Gym LED Panel East-S',  room: 'Terrace Gym & Yoga Studio', cx: 10.800, cy_spec:  6.000, sizeX: 2.0, sizeY: 2.0, ceilZ: 31.5 },
+  { id: 'LT-GYM-5', name: 'Yoga LED Panel East-N', room: 'Terrace Gym & Yoga Studio', cx: 10.800, cy_spec: 17.500, sizeX: 2.0, sizeY: 2.0, ceilZ: 31.5 },
 ];

@@ -210,15 +210,16 @@ export class CurtainManager {
           group.add(finial);
         });
 
-        // 2. Left & Right Drapes
-        const drapeGeo = new THREE.BoxGeometry(1, height, 0.045 * s);
+        // 2. Left & Right Pleated Wavy Drapes + Gliding Metallic Rings
+        const drapeGeo = this._createPleatedGeometry('X', height, 0.095 * s);
         leftDrape = new THREE.Mesh(drapeGeo, curtainMat);
         rightDrape = new THREE.Mesh(drapeGeo, curtainMat);
         leftDrape.castShadow = true;
+        leftDrape.receiveShadow = true;
         rightDrape.castShadow = true;
+        rightDrape.receiveShadow = true;
         group.add(leftDrape);
         group.add(rightDrape);
-
       } else {
         // Axis === 'Y' (North-South on West wall)
         totalSpan = (spec.ymax - spec.ymin) * s;
@@ -244,14 +245,35 @@ export class CurtainManager {
           group.add(finial);
         });
 
-        // 2. Left & Right Drapes (along Z)
-        const drapeGeo = new THREE.BoxGeometry(0.045 * s, height, 1);
+        // 2. Left & Right Pleated Wavy Drapes (along Z)
+        const drapeGeo = this._createPleatedGeometry('Y', height, 0.095 * s);
         leftDrape = new THREE.Mesh(drapeGeo, curtainMat);
         rightDrape = new THREE.Mesh(drapeGeo, curtainMat);
         leftDrape.castShadow = true;
+        leftDrape.receiveShadow = true;
         rightDrape.castShadow = true;
+        rightDrape.receiveShadow = true;
         group.add(leftDrape);
         group.add(rightDrape);
+      }
+
+      // Metallic brass/steel eyelet rings sliding smoothly without stretching
+      const brassMat = this.materials.get('M-BRASS') || rodMat;
+      const ringGeo = new THREE.TorusGeometry(0.042 * s, 0.009 * s, 6, 12);
+      if (spec.axis === 'X') ringGeo.rotateY(Math.PI / 2);
+      const ringCount = 6;
+      const leftRings = [];
+      const rightRings = [];
+      for (let i = 0; i < ringCount; i++) {
+        const lr = new THREE.Mesh(ringGeo, brassMat);
+        lr.position.y = height / 2 + 0.05 * s;
+        group.add(lr);
+        leftRings.push(lr);
+
+        const rr = new THREE.Mesh(ringGeo, brassMat);
+        rr.position.y = height / 2 + 0.05 * s;
+        group.add(rr);
+        rightRings.push(rr);
       }
 
       // Invisible hit mesh for crosshair targeting
@@ -272,6 +294,8 @@ export class CurtainManager {
         group,
         leftDrape,
         rightDrape,
+        leftRings,
+        rightRings,
         hitMesh,
         axis: spec.axis,
         totalSpan,
@@ -297,22 +321,52 @@ export class CurtainManager {
     return this.rootGroup;
   }
 
+  _createPleatedGeometry(axis, height, foldAmp) {
+    const segs = 18;
+    const baseThick = foldAmp * 0.25;
+    const geo = axis === 'X'
+      ? new THREE.BoxGeometry(1, height, baseThick, segs, 4, 1)
+      : new THREE.BoxGeometry(baseThick, height, 1, 1, 4, segs);
+
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const spanCoord = axis === 'X' ? pos.getX(i) : pos.getZ(i); // -0.5 .. +0.5
+      const t = spanCoord + 0.5;
+      const verticalFactor = 1.0 - 0.12 * ((pos.getY(i) / height) + 0.5); // subtly tighter gather near header rings
+      const wave = Math.sin(t * Math.PI * 9) * (foldAmp * 0.52) * verticalFactor;
+      if (axis === 'X') {
+        pos.setZ(i, pos.getZ(i) + wave);
+      } else {
+        pos.setX(i, pos.getX(i) + wave);
+      }
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   _updateDrapeGeometry(curtain) {
     const r = curtain.openRatio; // 0 = closed, 1 = fully open
     const span = curtain.totalSpan;
 
     // Panel width: closed = span * 0.51 (slight center overlap); open = span * 0.16 (gathered to sides)
     const panelW = span * (0.51 - 0.35 * r);
+    const ringCount = curtain.leftRings ? curtain.leftRings.length : 0;
 
     if (curtain.axis === 'X') {
       curtain.leftDrape.scale.x = panelW;
       curtain.rightDrape.scale.x = panelW;
 
-      // Position: closed = meet in center (± panelW/2); open = gathered against wall edges
       const leftCenterX = -span / 2 + panelW / 2;
       const rightCenterX = span / 2 - panelW / 2;
       curtain.leftDrape.position.x = leftCenterX;
       curtain.rightDrape.position.x = rightCenterX;
+
+      for (let i = 0; i < ringCount; i++) {
+        const frac = (i + 0.5) / ringCount - 0.5;
+        curtain.leftRings[i].position.x = leftCenterX + frac * (panelW * 0.92);
+        curtain.rightRings[i].position.x = rightCenterX + frac * (panelW * 0.92);
+      }
     } else {
       // Axis === 'Y' (running along Z in Three.js)
       curtain.leftDrape.scale.z = panelW;
@@ -322,6 +376,12 @@ export class CurtainManager {
       const rightCenterZ = span / 2 - panelW / 2;
       curtain.leftDrape.position.z = leftCenterZ;
       curtain.rightDrape.position.z = rightCenterZ;
+
+      for (let i = 0; i < ringCount; i++) {
+        const frac = (i + 0.5) / ringCount - 0.5;
+        curtain.leftRings[i].position.z = leftCenterZ + frac * (panelW * 0.92);
+        curtain.rightRings[i].position.z = rightCenterZ + frac * (panelW * 0.92);
+      }
     }
   }
 

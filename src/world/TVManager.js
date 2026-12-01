@@ -502,6 +502,28 @@ export class TVManager {
     });
   }
 
+  getActiveGlowLight(cameraPos) {
+    const s = WORLD_SCALE;
+    let closest = null;
+    let bestDistSq = Infinity;
+    for (const tv of this.tvs) {
+      if (!tv.isOn || !tv.group.visible) continue;
+      const dSq = cameraPos ? tv.worldCenter.distanceToSquared(cameraPos) : 0;
+      if (dSq < bestDistSq && dSq <= (28 * s) * (28 * s)) {
+        bestDistSq = dSq;
+        closest = tv;
+      }
+    }
+    if (!closest) return null;
+    return {
+      position: new THREE.Vector3(closest.worldCenter.x - 1.2 * s, closest.worldCenter.y, closest.worldCenter.z),
+      color: 0x99ccff,
+      intensity: 14.0,
+      distance: 16 * s,
+      decay: 2.0
+    };
+  }
+
   getRoot() {
     return this.rootGroup;
   }

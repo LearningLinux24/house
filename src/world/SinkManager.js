@@ -18,9 +18,9 @@ export const SINK_SPECS = [
     name: 'West Bathroom Basin Tap',
     floor: 'ground_floor',
     x: 10.875,
-    y_cad: 22.80,
-    z_cad: 4.45,
-    basinZ: 3.60,
+    y_cad: 23.02,
+    z_cad: 4.24,
+    basinZ: 3.70,
     facing: 'South'
   },
   {
@@ -28,9 +28,9 @@ export const SINK_SPECS = [
     name: 'East Bathroom Basin Tap',
     floor: 'ground_floor',
     x: 40.275,
-    y_cad: 22.80,
-    z_cad: 4.45,
-    basinZ: 3.60,
+    y_cad: 23.02,
+    z_cad: 4.24,
+    basinZ: 3.70,
     facing: 'South'
   },
 
@@ -50,9 +50,9 @@ export const SINK_SPECS = [
     name: 'Basin Niche Tap',
     floor: 'first_floor',
     x: 15.625,
-    y_cad: 22.80,
-    z_cad: 14.95,
-    basinZ: 14.10,
+    y_cad: 23.02,
+    z_cad: 14.74,
+    basinZ: 14.20,
     facing: 'South'
   },
   {
@@ -60,9 +60,9 @@ export const SINK_SPECS = [
     name: 'Bathroom 1 Basin Tap',
     floor: 'first_floor',
     x: 18.875,
-    y_cad: 22.80,
-    z_cad: 14.95,
-    basinZ: 14.10,
+    y_cad: 23.02,
+    z_cad: 14.74,
+    basinZ: 14.20,
     facing: 'South'
   },
   {
@@ -70,20 +70,67 @@ export const SINK_SPECS = [
     name: 'Bathroom 2 Basin Tap',
     floor: 'first_floor',
     x: 38.875,
-    y_cad: 22.80,
-    z_cad: 14.95,
-    basinZ: 14.10,
+    y_cad: 23.02,
+    z_cad: 14.74,
+    basinZ: 14.20,
     facing: 'South'
   },
   {
     id: 'SINK-FF-GALLERY',
     name: 'West Gallery Basin Tap',
     floor: 'first_floor',
-    x: 34.85,
+    x: 34.38,
     y_cad: 4.85,
-    z_cad: 15.10,
-    basinZ: 14.15,
+    z_cad: 14.75,
+    basinZ: 14.25,
     facing: 'East'
+  }
+];
+
+export const SHOWER_SPECS = [
+  {
+    id: 'SHOWER-GF-BATH-W',
+    name: 'West Bathroom Rain Shower',
+    floor: 'ground_floor',
+    x: 5.30,
+    wallY_cad: 23.25,
+    headY_cad: 22.45,
+    headZ_cad: 7.85,
+    mixerZ_cad: 4.95,
+    floorZ_cad: 1.50
+  },
+  {
+    id: 'SHOWER-GF-BATH-E',
+    name: 'East Bathroom Rain Shower',
+    floor: 'ground_floor',
+    x: 35.30,
+    wallY_cad: 23.25,
+    headY_cad: 22.45,
+    headZ_cad: 7.85,
+    mixerZ_cad: 4.95,
+    floorZ_cad: 1.50
+  },
+  {
+    id: 'SHOWER-FF-BATH1',
+    name: 'Bathroom 1 Rain Shower',
+    floor: 'first_floor',
+    x: 25.30,
+    wallY_cad: 23.25,
+    headY_cad: 22.45,
+    headZ_cad: 18.35,
+    mixerZ_cad: 15.45,
+    floorZ_cad: 12.00
+  },
+  {
+    id: 'SHOWER-FF-BATH2',
+    name: 'Bathroom 2 Rain Shower',
+    floor: 'first_floor',
+    x: 33.90,
+    wallY_cad: 23.25,
+    headY_cad: 22.45,
+    headZ_cad: 18.35,
+    mixerZ_cad: 15.45,
+    floorZ_cad: 12.00
   }
 ];
 
@@ -124,7 +171,7 @@ class SinkAudio {
     } catch (_) {}
   }
 
-  startWaterStream(sinkId) {
+  startWaterStream(sinkId, isShower = false) {
     try {
       const ctx = this.ensureContext();
       if (!ctx) return;
@@ -144,28 +191,29 @@ class SinkAudio {
       whiteNoise.buffer = noiseBuffer;
       whiteNoise.loop = true;
 
-      // 2. Bandpass filter for running water hiss and trickle
+      // 2. Bandpass filter for running water / rain shower spray
       const bandpass = ctx.createBiquadFilter();
       bandpass.type = 'bandpass';
-      bandpass.frequency.setValueAtTime(1450, now);
-      bandpass.Q.setValueAtTime(1.8, now);
+      bandpass.frequency.setValueAtTime(isShower ? 1100 : 1450, now);
+      bandpass.Q.setValueAtTime(isShower ? 0.9 : 1.8, now);
 
       // 3. Lowpass filter to soften harsh treble
       const lowpass = ctx.createBiquadFilter();
       lowpass.type = 'lowpass';
-      lowpass.frequency.setValueAtTime(2800, now);
+      lowpass.frequency.setValueAtTime(isShower ? 3200 : 2800, now);
 
       // 4. Subtle splash gurgle LFO
       const lfo = ctx.createOscillator();
       const lfoGain = ctx.createGain();
-      lfo.frequency.setValueAtTime(4.5, now);
-      lfoGain.gain.setValueAtTime(120, now);
-      lfo.connect(bandpass.frequency);
+      lfo.frequency.setValueAtTime(isShower ? 2.8 : 4.5, now);
+      lfoGain.gain.setValueAtTime(isShower ? 85 : 120, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(bandpass.frequency);
 
       // 5. Master stream gain with smooth fade in
       const masterGain = ctx.createGain();
       masterGain.gain.setValueAtTime(0.001, now);
-      masterGain.gain.linearRampToValueAtTime(0.12, now + 0.15);
+      masterGain.gain.linearRampToValueAtTime(isShower ? 0.14 : 0.12, now + 0.18);
 
       whiteNoise.connect(bandpass);
       bandpass.connect(lowpass);
@@ -353,20 +401,208 @@ export class SinkManager {
       this.sinks.push(sinkObj);
     });
 
+    // Build all 4 interactive rain showers
+    SHOWER_SPECS.forEach(spec => {
+      this._buildShower(spec, chromeMat, waterMat, rippleMat, s);
+    });
+
     scene.add(this.rootGroup);
     return this.rootGroup;
   }
 
+  _buildShower(spec, chromeMat, waterMat, rippleMat, s) {
+    const group = new THREE.Group();
+    group.name = `Shower_${spec.id}`;
+
+    const wallWorldX = spec.x * s;
+    const mixerWorldY = spec.mixerZ_cad * s;
+    const wallWorldZ = -spec.wallY_cad * s;
+    group.position.set(wallWorldX, mixerWorldY, wallWorldZ);
+
+    const armExtend = (spec.wallY_cad - spec.headY_cad) * s;
+    const headRelY = (spec.headZ_cad - spec.mixerZ_cad) * s;
+    const floorRelY = (spec.floorZ_cad - spec.mixerZ_cad) * s;
+
+    // 1. Thermostatic Wall Mixer Escutcheon & Temperature Trim
+    const plateMat = chromeMat;
+    const plate = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16 * s, 0.16 * s, 0.03 * s, 20),
+      plateMat
+    );
+    plate.rotation.x = Math.PI / 2;
+    plate.position.set(0, 0, 0.015 * s);
+    group.add(plate);
+
+    const collar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055 * s, 0.062 * s, 0.12 * s, 16),
+      chromeMat
+    );
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 0, 0.075 * s);
+    group.add(collar);
+
+    // Interactive rotating mixer lever
+    const handlePivot = new THREE.Group();
+    handlePivot.position.set(0, 0, 0.125 * s);
+    const leverStem = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24 * s, 0.045 * s, 0.045 * s),
+      chromeMat
+    );
+    leverStem.position.set(0.09 * s, 0, 0);
+    handlePivot.add(leverStem);
+    group.add(handlePivot);
+
+    // 2. Concealed Rain Shower Wall Flange, Square Arm & Swivel Rain Head
+    const flange = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11 * s, 0.11 * s, 0.03 * s, 16),
+      chromeMat
+    );
+    flange.rotation.x = Math.PI / 2;
+    flange.position.set(0, headRelY, 0.015 * s);
+    group.add(flange);
+
+    const arm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06 * s, 0.055 * s, armExtend),
+      chromeMat
+    );
+    arm.position.set(0, headRelY, armExtend / 2);
+    arm.castShadow = true;
+    group.add(arm);
+
+    const neck = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03 * s, 0.035 * s, 0.12 * s, 12),
+      chromeMat
+    );
+    neck.position.set(0, headRelY - 0.06 * s, armExtend);
+    group.add(neck);
+
+    // Sleek Square Rain Shower Rose
+    const rainHead = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68 * s, 0.038 * s, 0.68 * s),
+      chromeMat
+    );
+    rainHead.position.set(0, headRelY - 0.11 * s, armExtend);
+    rainHead.castShadow = true;
+    group.add(rainHead);
+
+    const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x353c45, roughness: 0.7 });
+    const nozzlePlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.58 * s, 0.012 * s, 0.58 * s),
+      nozzleMat
+    );
+    nozzlePlate.position.set(0, headRelY - 0.132 * s, armExtend);
+    group.add(nozzlePlate);
+
+    // 3. Running Shower Water Fan (Multi-jet streams + animated droplets)
+    const streamTopY = headRelY - 0.14 * s;
+    const streamBotY = floorRelY + 0.02 * s;
+    const sprayH = Math.max(2.0 * s, streamTopY - streamBotY);
+
+    const streamGroup = new THREE.Group();
+    streamGroup.position.set(0, 0, armExtend);
+    streamGroup.visible = false;
+
+    const jetGeo = new THREE.CylinderGeometry(0.008 * s, 0.016 * s, sprayH, 6, 1, true);
+    const jetOffsets = [
+      [0, 0],
+      [-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14],
+      [-0.22, 0], [0.22, 0], [0, -0.22], [0, 0.22],
+      [-0.08, -0.20], [0.08, 0.20], [-0.20, 0.08], [0.20, -0.08]
+    ];
+    jetOffsets.forEach(([ox, oz]) => {
+      const jet = new THREE.Mesh(jetGeo, waterMat);
+      jet.position.set(ox * s * 1.1, streamBotY + sprayH / 2, oz * s * 1.1);
+      jet.rotation.z = -ox * 0.11;
+      jet.rotation.x = oz * 0.11;
+      streamGroup.add(jet);
+    });
+
+    // Animated falling sparkling shower droplets
+    const dropletCount = 84;
+    const dropPos = new Float32Array(dropletCount * 3);
+    const dropSpeeds = new Float32Array(dropletCount);
+    for (let i = 0; i < dropletCount; i++) {
+      dropPos[i * 3] = (Math.random() - 0.5) * 0.58 * s;
+      dropPos[i * 3 + 1] = streamBotY + Math.random() * sprayH;
+      dropPos[i * 3 + 2] = (Math.random() - 0.5) * 0.58 * s;
+      dropSpeeds[i] = (8.5 + Math.random() * 4.5) * s;
+    }
+    const dropGeo = new THREE.BufferGeometry();
+    dropGeo.setAttribute('position', new THREE.BufferAttribute(dropPos, 3));
+    const dropMat = new THREE.PointsMaterial({
+      color: 0xdff6ff,
+      size: 0.065 * s,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false
+    });
+    const dropletPoints = new THREE.Points(dropGeo, dropMat);
+    streamGroup.add(dropletPoints);
+    group.add(streamGroup);
+
+    // 4. Floor Splash Ripple Ring (own cloned material so opacity animates independently)
+    const showerRippleMat = rippleMat.clone();
+    const rippleMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.14 * s, 0.42 * s, 24),
+      showerRippleMat
+    );
+    rippleMesh.rotation.x = -Math.PI / 2;
+    rippleMesh.position.set(0, streamBotY + 0.01 * s, armExtend);
+    rippleMesh.visible = false;
+    group.add(rippleMesh);
+
+    // 5. Chest-Height Interactive Raycast Hitbox around Mixer Valve
+    const hitMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95 * s, 1.30 * s, 0.90 * s),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitMesh.position.set(0, 0.10 * s, 0.32 * s);
+    group.add(hitMesh);
+
+    this.rootGroup.add(group);
+
+    const showerObj = {
+      spec,
+      id: spec.id,
+      name: spec.name,
+      floor: spec.floor,
+      isShower: true,
+      group,
+      handlePivot,
+      streamMesh: streamGroup,
+      rippleMesh,
+      hitMesh,
+      dropletPoints,
+      dropSpeeds,
+      streamTopY,
+      streamBotY,
+      maxDropRadius: 0.36 * s,
+      isOn: false,
+      targetAngle: 0,
+      currentAngle: 0,
+      worldCenter: new THREE.Vector3(wallWorldX, mixerWorldY, wallWorldZ + 0.35 * s),
+      toggle: () => this.toggleSink(showerObj)
+    };
+
+    hitMesh.userData = { sink: showerObj };
+    plate.userData = { sink: showerObj };
+    leverStem.userData = { sink: showerObj };
+    rainHead.userData = { sink: showerObj };
+
+    this.interactiveMeshes.push(hitMesh);
+    this.sinks.push(showerObj);
+  }
+
   toggleSink(sink) {
     sink.isOn = !sink.isOn;
-    sink.targetAngle = sink.isOn ? 0.60 : 0;
+    sink.targetAngle = sink.isOn ? (sink.isShower ? 0.55 : 0.60) : 0;
     sink.streamMesh.visible = sink.isOn;
     sink.rippleMesh.visible = sink.isOn;
 
     this.audio.playTapClick();
 
     if (sink.isOn) {
-      this.audio.startWaterStream(sink.id);
+      this.audio.startWaterStream(sink.id, !!sink.isShower);
     } else {
       this.audio.stopWaterStream(sink.id);
     }
@@ -413,15 +649,46 @@ export class SinkManager {
       sink.handlePivot.rotation.z = sink.currentAngle;
 
       if (sink.isOn) {
-        // Subtle shimmer / pulsation of water stream
-        const pulse = 1.0 + Math.sin(this.waterTime) * 0.08;
-        sink.streamMesh.scale.set(pulse, 1.0, pulse);
+        if (sink.isShower) {
+          // Subtle jet shimmer + gravity droplet stream
+          const pulse = 1.0 + Math.sin(this.waterTime * 1.4) * 0.04;
+          sink.streamMesh.scale.set(pulse, 1.0, pulse);
 
-        // Ripple ring expansion and fading
-        const rippleCycle = (this.waterTime * 0.35) % 1.0;
-        const rippleScale = 0.5 + rippleCycle * 0.9;
-        sink.rippleMesh.scale.set(rippleScale, rippleScale, 1.0);
-        sink.rippleMesh.material.opacity = Math.max(0, 0.65 - rippleCycle * 0.60);
+          if (sink.dropletPoints) {
+            const posAttr = sink.dropletPoints.geometry.getAttribute('position');
+            const arr = posAttr.array;
+            const speeds = sink.dropSpeeds;
+            const span = sink.streamTopY - sink.streamBotY;
+            for (let i = 0; i < speeds.length; i++) {
+              let y = arr[i * 3 + 1] - speeds[i] * delta;
+              if (y < sink.streamBotY) {
+                y = sink.streamTopY - (Math.random() * 0.15 * span);
+                const frac = Math.random();
+                const ang = Math.random() * Math.PI * 2;
+                const r = Math.sqrt(frac) * sink.maxDropRadius * 0.65;
+                arr[i * 3] = Math.cos(ang) * r;
+                arr[i * 3 + 2] = Math.sin(ang) * r;
+              }
+              arr[i * 3 + 1] = y;
+            }
+            posAttr.needsUpdate = true;
+          }
+
+          const rippleCycle = (this.waterTime * 0.45) % 1.0;
+          const rippleScale = 0.65 + rippleCycle * 1.15;
+          sink.rippleMesh.scale.set(rippleScale, rippleScale, 1.0);
+          sink.rippleMesh.material.opacity = Math.max(0, 0.58 - rippleCycle * 0.54);
+        } else {
+          // Subtle shimmer / pulsation of water stream
+          const pulse = 1.0 + Math.sin(this.waterTime) * 0.08;
+          sink.streamMesh.scale.set(pulse, 1.0, pulse);
+
+          // Ripple ring expansion and fading
+          const rippleCycle = (this.waterTime * 0.35) % 1.0;
+          const rippleScale = 0.5 + rippleCycle * 0.9;
+          sink.rippleMesh.scale.set(rippleScale, rippleScale, 1.0);
+          sink.rippleMesh.material.opacity = Math.max(0, 0.65 - rippleCycle * 0.60);
+        }
       }
     });
 
