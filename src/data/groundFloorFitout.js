@@ -311,13 +311,13 @@ export const GROUND_FLOOR_FITOUT = [
   // ==========================================
   // 3. BOUNDARY GATES (Category: 'gates')
   // ==========================================
-  // G1: Pedestrian Gate (MS)
+  // G1: Pedestrian Gate (MS) — full architectural 7.8 ft tall front entrance gate
   {
     id: 'G1-L1',
     name: 'Pedestrian Gate Leaf 1',
     category: 'gates',
     type: 'gate',
-    box: [-0.435, -0.315, 0.020, 3.730, 0.150, 5.650],
+    box: [-0.435, -0.315, 0.020, 3.730, 0.150, 7.800],
     material: 'M-GATE-MS'
   },
   {
@@ -325,7 +325,7 @@ export const GROUND_FLOOR_FITOUT = [
     name: 'Pedestrian Gate Leaf 2',
     category: 'gates',
     type: 'gate',
-    box: [-0.435, -0.315, 3.770, 7.480, 0.150, 5.650],
+    box: [-0.435, -0.315, 3.770, 7.480, 0.150, 7.800],
     material: 'M-GATE-MS'
   },
   // G2: Garage Main Gate (MS)
@@ -519,10 +519,10 @@ export const GROUND_FLOOR_FITOUT = [
   },
   {
     id: 'EW-05',
-    name: 'East Electric Geyser 15L',
+    name: 'East Electric Geyser 15L west wall',
     category: 'furniture',
     type: 'sanitary',
-    box: [40.350, 41.250, 19.700, 20.600, 7.000, 8.400],
+    box: [34.250, 35.150, 19.500, 20.400, 7.000, 8.400],
     material: 'M-SANITARY-WHITE'
   },
   {

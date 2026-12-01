@@ -292,7 +292,7 @@ const BATHROOM_2 = [
   { id: 'B2-02', name: 'Basin bowl 1.75×1.3 ft',           category: 'furniture', type: 'furniture', box: [38.000, 39.750, 21.950, 23.250, 14.000, 14.750], material: 'M-SANITARY-WHITE' },
   { id: 'B2-03', name: 'Basin pedestal',                   category: 'furniture', type: 'furniture', box: [38.500, 39.250, 22.500, 23.000, 12.000, 14.000], material: 'M-SANITARY-WHITE' },
   { id: 'B2-04', name: 'Mirror 1.5×2 ft above basin',     category: 'furniture', type: 'furniture', box: [38.100, 39.600, 23.150, 23.250, 16.000, 18.000], material: 'M-MIRROR' },
-  { id: 'B2-05', name: 'Electric geyser 15L east wall',   category: 'furniture', type: 'furniture', box: [38.975, 39.875, 19.700, 20.600, 17.500, 18.900], material: 'M-SANITARY-WHITE' },
+  { id: 'B2-05', name: 'Electric geyser 15L west wall',   category: 'furniture', type: 'furniture', box: [32.875, 33.775, 19.500, 20.400, 17.500, 18.900], material: 'M-SANITARY-WHITE' },
   { id: 'B2-06', name: 'Shower head',                     category: 'furniture', type: 'furniture', box: [33.650, 34.150, 22.300, 22.800, 18.350, 18.400], material: 'M-CHROME' },
   { id: 'B2-07', name: 'Shower arm',                      category: 'furniture', type: 'furniture', box: [33.800, 34.000, 22.800, 23.250, 18.400, 18.500], material: 'M-CHROME' },
   { id: 'B2-08', name: 'Shower mixer valve',              category: 'furniture', type: 'furniture', box: [33.700, 34.100, 23.100, 23.250, 15.300, 15.600], material: 'M-CHROME' },
@@ -491,17 +491,17 @@ const TERRACE_GYM_AND_TANK = [
     id: 'TER-GYM-DR-GLZ-FIX',
     name: 'Gym Fixed Glass Panel',
     category: 'doors',
-    type: 'glazing',
-    box: [14.200, 14.280, 10.200, 12.000, 22.500, 29.300],
+    type: 'gym_sliding_panel',
+    box: [14.160, 14.260, 10.200, 12.100, 22.540, 29.300],
     material: 'M-GLASS-CLEAR'
   },
   {
     id: 'TER-GYM-DR-GLZ-SLD',
     name: 'Gym Sliding Glass Panel (Open Walkway)',
     category: 'doors',
-    type: 'glazing',
-    // Leave Y = 12.00 to 14.30 open as entrance doorway, parked panel behind fixed pane
-    box: [14.280, 14.360, 10.250, 12.000, 22.500, 29.300],
+    type: 'gym_sliding_panel',
+    // Leave Y = 12.30 to 14.30 open as clean entrance walkway, sliding leaf parked cleanly beside fixed panel
+    box: [14.270, 14.370, 10.350, 12.250, 22.540, 29.300],
     material: 'M-GLASS-CLEAR'
   },
 
@@ -558,14 +558,14 @@ const TERRACE_GYM_AND_TANK = [
     box: [11.250, 13.750, 23.250, 24.000, 29.500, 31.500],
     material: 'M-STEEL-SS'
   },
-  // North Wall (facing open terrace) prominent fresh-air ventilation grille above door lintel (X = 14.0..14.5, Y = 11.0..13.5, Z = 29.8..31.2)
+  // North Entrance Header Glazed Transom Window above sliding patio door (replaces industrial duct protrusion)
   {
     id: 'TER-GYM-VENT-NORTH',
-    name: 'Gym Terrace Intake Ventilator Grille',
+    name: 'Gym Entrance Glass Transom Header',
     category: 'windows',
-    type: 'gym_exhaust_unit',
-    box: [13.950, 14.550, 11.000, 13.500, 29.800, 31.200],
-    material: 'M-STEEL-SS'
+    type: 'gym_transom',
+    box: [14.060, 14.440, 10.200, 14.300, 29.650, 31.100],
+    material: 'M-GLASS'
   },
   // Dual Rooftop Wind Turbine / Mushroom Vent Cowls on gym roof (Z = 32.0 to 34.2)
   {

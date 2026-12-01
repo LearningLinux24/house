@@ -345,6 +345,14 @@ export class FitoutBuilder {
       return this.createFlowerPot(item);
     }
 
+    // Specialized Gym Sliding Glass Patio Doors & Glazed Transom Header
+    if (item.type === 'gym_sliding_panel') {
+      return this.createGymSlidingDoorPanel(item);
+    }
+    if (item.type === 'gym_transom') {
+      return this.createGymTransomWindow(item);
+    }
+
     // Specialized Gym High-Visibility Ventilator & Exhaust Unit
     if (item.type === 'gym_exhaust_unit') {
       return this.createGymVentilator(item);
@@ -1026,116 +1034,74 @@ export class FitoutBuilder {
       roughness: 0.70
     });
 
-    const isAlongX = (sizeX >= sizeZ);
-    const bowlLength = isAlongX ? sizeX : sizeZ;
-    const bowlWidth = isAlongX ? sizeZ : sizeX;
-
-    // 1. Countertop Outer Flange / Rim (open hollow frame resting on granite)
+    const minDim = Math.min(sizeX, sizeZ);
+    const lipW = minDim * 0.085;
     const rimH = sizeY * 0.08;
-    const lipW = Math.min(sizeX, sizeZ) * 0.08;
+    const wallT = minDim * 0.032;
+    const innerH = sizeY - wallT;
 
-    // North lip & South lip
+    // 1. Perimeter Countertop Stainless Steel Flange (seals flush onto granite cutout with ZERO gaps)
     [-sizeZ / 2 + lipW / 2, sizeZ / 2 - lipW / 2].forEach(pz => {
-      const lipGeo = new THREE.BoxGeometry(sizeX, rimH, lipW);
-      const lipMesh = new THREE.Mesh(lipGeo, ssMat);
-      lipMesh.position.set(0, sizeY / 2 - rimH / 2, pz);
-      lipMesh.castShadow = true;
-      group.add(lipMesh);
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(sizeX, rimH, lipW), ssMat);
+      lip.position.set(0, sizeY / 2 - rimH / 2, pz);
+      lip.castShadow = true;
+      lip.receiveShadow = true;
+      group.add(lip);
     });
-
-    // West lip & East lip
     [-sizeX / 2 + lipW / 2, sizeX / 2 - lipW / 2].forEach(px => {
-      const lipGeo = new THREE.BoxGeometry(lipW, rimH, sizeZ - lipW * 2);
-      const lipMesh = new THREE.Mesh(lipGeo, ssMat);
-      lipMesh.position.set(px, sizeY / 2 - rimH / 2, 0);
-      lipMesh.castShadow = true;
-      group.add(lipMesh);
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(lipW, rimH, sizeZ - lipW * 2), ssMat);
+      lip.position.set(px, sizeY / 2 - rimH / 2, 0);
+      lip.castShadow = true;
+      lip.receiveShadow = true;
+      group.add(lip);
     });
 
-    // Center dividing bridge/saddle between the two bowls
-    const saddleGeo = new THREE.BoxGeometry(
-      isAlongX ? lipW : sizeX - lipW * 2,
-      rimH * 0.9,
-      isAlongX ? sizeZ - lipW * 2 : lipW
+    // 2. Single Spacious Seamless Undermount Stainless Basin (NO partition in front of tap!)
+    const inW = sizeX - lipW * 2;
+    const inD = sizeZ - lipW * 2;
+
+    // Basin bottom pan
+    const bFloor = new THREE.Mesh(new THREE.BoxGeometry(inW + wallT * 2, wallT, inD + wallT * 2), ssMat);
+    bFloor.position.set(0, -sizeY / 2 + wallT / 2, 0);
+    bFloor.receiveShadow = true;
+    group.add(bFloor);
+
+    // 4 Seamless vertical inner steel walls meeting outer flange underside directly
+    [-inD / 2 - wallT / 2, inD / 2 + wallT / 2].forEach(wz => {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(inW + wallT * 2, innerH, wallT), ssMat);
+      w.position.set(0, -wallT / 2, wz);
+      w.receiveShadow = true;
+      group.add(w);
+    });
+    [-inW / 2 - wallT / 2, inW / 2 + wallT / 2].forEach(wx => {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(wallT, innerH, inD), ssMat);
+      w.position.set(wx, -wallT / 2, 0);
+      w.receiveShadow = true;
+      group.add(w);
+    });
+
+    // 3. Central Stainless Basket Strainer aligned directly under faucet flow
+    const drainR = Math.min(inW, inD) * 0.13;
+    const drainBezel = new THREE.Mesh(
+      new THREE.CylinderGeometry(drainR * 1.20, drainR * 1.25, wallT * 1.4, 24),
+      chromeMat
     );
-    const saddleMesh = new THREE.Mesh(saddleGeo, ssMat);
-    saddleMesh.position.set(0, sizeY / 2 - rimH / 2, 0);
-    saddleMesh.castShadow = true;
-    group.add(saddleMesh);
+    drainBezel.position.set(0, -sizeY / 2 + wallT * 1.15, 0);
+    group.add(drainBezel);
 
-    // 2. Double Basins with Center Saddle / Divider
-    const basinDepth = sizeY * 0.90;
-    const halfLen = bowlLength * 0.42;
-    const basinW = bowlWidth * 0.82;
-    const wallT = 0.03 * bowlWidth;
+    const drainHole = new THREE.Mesh(
+      new THREE.CylinderGeometry(drainR * 0.85, drainR * 0.78, wallT * 1.6, 20),
+      darkHoleMat
+    );
+    drainHole.position.set(0, -sizeY / 2 + wallT * 1.22, 0);
+    group.add(drainHole);
 
-    const createSingleBasin = (offsetX, offsetZ) => {
-      const bGroup = new THREE.Group();
-      bGroup.position.set(offsetX, 0, offsetZ);
-
-      const bW = isAlongX ? halfLen : basinW;
-      const bD = isAlongX ? basinW : halfLen;
-
-      // Basin Floor
-      const bFloorGeo = new THREE.BoxGeometry(bW - wallT * 2, wallT, bD - wallT * 2);
-      const bFloor = new THREE.Mesh(bFloorGeo, ssMat);
-      bFloor.position.set(0, -sizeY / 2 + wallT / 2, 0);
-      bFloor.receiveShadow = true;
-      bGroup.add(bFloor);
-
-      // Basin 4 Side Walls
-      [-bD / 2 + wallT / 2, bD / 2 - wallT / 2].forEach(wz => {
-        const wallGeo = new THREE.BoxGeometry(bW, basinDepth, wallT);
-        const wallMesh = new THREE.Mesh(wallGeo, ssMat);
-        wallMesh.position.set(0, sizeY / 2 - rimH - basinDepth / 2, wz);
-        bGroup.add(wallMesh);
-      });
-      [-bW / 2 + wallT / 2, bW / 2 - wallT / 2].forEach(wx => {
-        const wallGeo = new THREE.BoxGeometry(wallT, basinDepth, bD - wallT * 2);
-        const wallMesh = new THREE.Mesh(wallGeo, ssMat);
-        wallMesh.position.set(wx, sizeY / 2 - rimH - basinDepth / 2, 0);
-        bGroup.add(wallMesh);
-      });
-
-      // Chrome Drain Basket Strainer in center
-      const drainR = Math.min(bW, bD) * 0.16;
-      const drainBezelGeo = new THREE.CylinderGeometry(drainR * 1.15, drainR * 1.15, wallT * 1.4, 20);
-      const drainBezel = new THREE.Mesh(drainBezelGeo, chromeMat);
-      drainBezel.position.set(0, -sizeY / 2 + wallT * 1.2, 0);
-      bGroup.add(drainBezel);
-
-      // Drain hole inside strainer
-      const drainHoleGeo = new THREE.CylinderGeometry(drainR * 0.85, drainR * 0.75, wallT * 1.6, 20);
-      const drainHole = new THREE.Mesh(drainHoleGeo, darkHoleMat);
-      drainHole.position.set(0, -sizeY / 2 + wallT * 1.25, 0);
-      bGroup.add(drainHole);
-
-      // Center chrome strainer post / plug
-      const postGeo = new THREE.CylinderGeometry(drainR * 0.15, drainR * 0.15, wallT * 2.2, 12);
-      const post = new THREE.Mesh(postGeo, chromeMat);
-      post.position.set(0, -sizeY / 2 + wallT * 1.8, 0);
-      bGroup.add(post);
-
-      return bGroup;
-    };
-
-    if (isAlongX) {
-      const sepX = bowlLength * 0.24;
-      group.add(createSingleBasin(-sepX, 0));
-      group.add(createSingleBasin(sepX, 0));
-
-      // Fluted Drainer Ridges on deck
-      [-halfLen * 0.25, 0, halfLen * 0.25].forEach(rx => {
-        const ridgeGeo = new THREE.BoxGeometry(0.015 * sizeX, rimH * 0.4, bowlWidth * 0.70);
-        const ridge = new THREE.Mesh(ridgeGeo, chromeMat);
-        ridge.position.set(rx, sizeY / 2 + rimH * 0.1, 0);
-        group.add(ridge);
-      });
-    } else {
-      const sepZ = bowlLength * 0.24;
-      group.add(createSingleBasin(0, -sepZ));
-      group.add(createSingleBasin(0, sepZ));
-    }
+    const strainerKnob = new THREE.Mesh(
+      new THREE.CylinderGeometry(drainR * 0.16, drainR * 0.16, wallT * 2.2, 12),
+      chromeMat
+    );
+    strainerKnob.position.set(0, -sizeY / 2 + wallT * 1.8, 0);
+    group.add(strainerKnob);
 
     return group;
   }
@@ -3115,6 +3081,39 @@ export class FitoutBuilder {
         leafMesh.castShadow = true;
         group.add(leafMesh);
       }
+    } else if (potStyle === 'trough_planter') {
+      // Full-length flowering hedge row distributed along long trough axis (X or Z)
+      const alongZ = sizeZ >= sizeX;
+      const span = alongZ ? sizeZ * 0.78 : sizeX * 0.78;
+      const shrubs = 4;
+      for (let k = 0; k < shrubs; k++) {
+        const off = ((k / (shrubs - 1)) - 0.5) * span;
+        const fMesh = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(plantHeight * (k % 2 === 0 ? 0.38 : 0.34), 1),
+          leafMat
+        );
+        fMesh.position.set(alongZ ? 0 : off, plantBaseY + plantHeight * 0.42, alongZ ? off : 0);
+        fMesh.castShadow = true;
+        group.add(fMesh);
+      }
+      const numFlowers = 9;
+      for (let f = 0; f < numFlowers; f++) {
+        const off = ((f / (numFlowers - 1)) - 0.5) * span;
+        const sideJ = (f % 2 === 0 ? 0.14 : -0.14) * s;
+        const px = alongZ ? sideJ : off;
+        const py = plantBaseY + plantHeight * (0.68 + (f % 3) * 0.08);
+        const pz = alongZ ? off : sideJ;
+
+        const petalGeo = new THREE.SphereGeometry(0.095 * s, 6, 6);
+        petalGeo.scale(1.2, 0.45, 1.2);
+        const petalMesh = new THREE.Mesh(petalGeo, flowerMat);
+        petalMesh.position.set(px, py, pz);
+        group.add(petalMesh);
+
+        const coreMesh = new THREE.Mesh(new THREE.SphereGeometry(0.038 * s, 6, 6), this.materials.get('M-FLOWER-YELLOW'));
+        coreMesh.position.set(px, py + 0.03 * s, pz);
+        group.add(coreMesh);
+      }
     } else {
       // Flowering bush / bouquet
       const foliageGeo = new THREE.DodecahedronGeometry(plantHeight * 0.42, 1);
@@ -3124,36 +3123,22 @@ export class FitoutBuilder {
       foliageMesh.castShadow = true;
       group.add(foliageMesh);
 
-      // Multiple blooming flower blossom clusters
-      const numFlowers = (potStyle === 'trough_planter') ? 8 : 5;
+      const numFlowers = 5;
       for (let f = 0; f < numFlowers; f++) {
         const theta = (f / numFlowers) * Math.PI * 2;
-        const rad = (potStyle === 'trough_planter')
-          ? (f - (numFlowers - 1) / 2) * (sizeX * 0.10)
-          : plantHeight * 0.35;
+        const rad = plantHeight * 0.35;
+        const px = Math.cos(theta) * rad * 0.85;
+        const py = plantBaseY + plantHeight * 0.60 + Math.sin(f * 2) * 0.10 * s;
+        const pz = Math.sin(theta) * rad * 0.85;
 
-        const blossomGroup = new THREE.Group();
-        if (potStyle === 'trough_planter') {
-          blossomGroup.position.set(rad, plantBaseY + plantHeight * 0.72 + (f % 2) * 0.08 * s, (f % 2 === 0 ? 0.08 : -0.08) * s);
-        } else {
-          blossomGroup.position.set(
-            Math.cos(theta) * rad * 0.85,
-            plantBaseY + plantHeight * 0.60 + Math.sin(f * 2) * 0.10 * s,
-            Math.sin(theta) * rad * 0.85
-          );
-        }
-
-        const posB = blossomGroup.position;
         const petalGeo = new THREE.SphereGeometry(0.08 * s, 6, 6);
         petalGeo.scale(1.2, 0.4, 1.2);
         const petalMesh = new THREE.Mesh(petalGeo, flowerMat);
-        petalMesh.position.copy(posB);
+        petalMesh.position.set(px, py, pz);
         group.add(petalMesh);
 
-        // Flower golden core pistil
-        const coreGeo = new THREE.SphereGeometry(0.035 * s, 6, 6);
-        const coreMesh = new THREE.Mesh(coreGeo, this.materials.get('M-FLOWER-YELLOW'));
-        coreMesh.position.set(posB.x, posB.y + 0.03 * s, posB.z);
+        const coreMesh = new THREE.Mesh(new THREE.SphereGeometry(0.035 * s, 6, 6), this.materials.get('M-FLOWER-YELLOW'));
+        coreMesh.position.set(px, py + 0.03 * s, pz);
         group.add(coreMesh);
       }
     }
@@ -3732,6 +3717,11 @@ export class FitoutBuilder {
     body.castShadow = true;
     body.receiveShadow = true;
     group.add(body);
+
+    // Orient status LEDs toward room interior (+X when mounted on West wall in EW/B2)
+    if (item.id === 'EW-05' || item.id === 'B2-05') {
+      group.rotation.y = Math.PI / 2;
+    }
 
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.01, radius * 1.01, sizeY * 0.10, 18), trimMat);
     cap.position.y = -sizeY * 0.42;
@@ -4405,6 +4395,410 @@ export class FitoutBuilder {
     // Note: artCanvas keeps its unique map; merge all shared materials cleanly
     mergeGroupByMaterial(g, { excludeMeshes: new Set([artCanvas, bottleTank]) });
     this.groups.furniture.add(g);
+    this.allFitoutObjects.push(g);
+
+    // 5. Flanking Architectural Gate Piers for 7.8 ft tall Main Gate & Terrace Garden Lounge
+    this._buildMainGatePiers();
+    this._buildTerraceGardenUpgrade();
+  }
+
+  createGymSlidingDoorPanel(item) {
+    const s = WORLD_SCALE;
+    const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
+    const sizeX = xmax - xmin; // thickness (~0.10*s)
+    const sizeY = zmax - zmin; // height (~6.76*s)
+    const sizeZ = ymax - ymin; // width (~1.90*s)
+    const posX = (xmin + xmax) / 2;
+    const posY = (zmin + zmax) / 2;
+    const posZ = -((ymin + ymax) / 2);
+
+    const group = new THREE.Group();
+    group.name = `GymSlidingDoor_${item.id}`;
+    group.position.set(posX, posY, posZ);
+    group.userData = item;
+
+    const aluMat = this.materials.get('M-ALU-FRAME') || new THREE.MeshStandardMaterial({ color: 0x303640, metalness: 0.72, roughness: 0.34 });
+    const glassMat = this.materials.get('M-GLASS-CLEAR') || this.materials.get('M-GLASS');
+    const ssMat = this.materials.get('M-STEEL-SS');
+
+    const stileW = 0.14 * s;
+    const railH = 0.18 * s;
+    const frameD = Math.max(sizeX, 0.10 * s);
+
+    // 4-sided Aluminum Perimeter Sash Frame around Glass Leaf
+    [-sizeZ / 2 + stileW / 2, sizeZ / 2 - stileW / 2].forEach(pz => {
+      const stile = new THREE.Mesh(new THREE.BoxGeometry(frameD, sizeY, stileW), aluMat);
+      stile.position.set(0, 0, pz);
+      stile.castShadow = true;
+      group.add(stile);
+    });
+    [-sizeY / 2 + railH / 2, sizeY / 2 - railH / 2].forEach((py, idx) => {
+      const h = idx === 0 ? railH * 1.4 : railH;
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(frameD, h, sizeZ - stileW * 2), aluMat);
+      rail.position.set(0, idx === 0 ? -sizeY / 2 + h / 2 : py, 0);
+      rail.castShadow = true;
+      group.add(rail);
+    });
+
+    // Clear Tempered Safety Glass Inset Pane + subtle mid safety transom bar
+    const glass = new THREE.Mesh(
+      new THREE.BoxGeometry(frameD * 0.25, sizeY - railH * 2.4, sizeZ - stileW * 2),
+      glassMat
+    );
+    glass.position.y = railH * 0.2;
+    group.add(glass);
+
+    // Sliding Door Brushed Stainless Pull Handles & Floor Guide Track (on sliding leaf)
+    if (item.id === 'TER-GYM-DR-GLZ-SLD') {
+      [-1, 1].forEach(side => {
+        const pull = new THREE.Mesh(new THREE.CylinderGeometry(0.025 * s, 0.025 * s, 1.45 * s, 10), ssMat);
+        pull.position.set(side * (frameD * 0.75), -0.35 * s, -sizeZ * 0.34);
+        group.add(pull);
+        [-0.55 * s, 0.55 * s].forEach(sy => {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018 * s, 0.018 * s, frameD * 0.5, 8), ssMat);
+          post.rotation.z = Math.PI / 2;
+          post.position.set(side * (frameD * 0.52), -0.35 * s + sy, -sizeZ * 0.34);
+          group.add(post);
+        });
+      });
+
+      // Continuous brushed aluminum floor threshold guide track spanning doorway (Y = 10.2..14.3)
+      const trackLen = 4.10 * s;
+      const track = new THREE.Mesh(new THREE.BoxGeometry(0.44 * s, 0.045 * s, trackLen), aluMat);
+      track.position.set(-0.02 * s, -sizeY / 2 - 0.015 * s, -0.95 * s);
+      group.add(track);
+    }
+
+    return group;
+  }
+
+  createGymTransomWindow(item) {
+    const s = WORLD_SCALE;
+    const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
+    const sizeX = xmax - xmin;
+    const sizeY = zmax - zmin;
+    const sizeZ = ymax - ymin;
+    const posX = (xmin + xmax) / 2;
+    const posY = (zmin + zmax) / 2;
+    const posZ = -((ymin + ymax) / 2);
+
+    const group = new THREE.Group();
+    group.name = `GymTransom_${item.id}`;
+    group.position.set(posX, posY, posZ);
+    group.userData = item;
+
+    const aluMat = this.materials.get('M-ALU-FRAME') || new THREE.MeshStandardMaterial({ color: 0x303640, metalness: 0.72, roughness: 0.34 });
+    const glassMat = this.materials.get('M-GLASS-CLEAR') || this.materials.get('M-GLASS');
+
+    const bar = 0.08 * s;
+    const d = Math.min(sizeX, 0.16 * s);
+
+    // Perimeter dark aluminum transom frame + twin vertical mullions aligning with door below
+    [-sizeZ / 2 + bar / 2, 0, sizeZ / 2 - bar / 2].forEach(mz => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(d, sizeY, bar), aluMat);
+      m.position.set(0, 0, mz);
+      group.add(m);
+    });
+    [-sizeY / 2 + bar / 2, sizeY / 2 - bar / 2].forEach(my => {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(d, bar, sizeZ - bar * 2), aluMat);
+      r.position.set(0, my, 0);
+      group.add(r);
+    });
+
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(d * 0.28, sizeY - bar * 2, sizeZ - bar * 2), glassMat);
+    group.add(pane);
+
+    return group;
+  }
+
+  _buildMainGatePiers() {
+    const s = WORLD_SCALE;
+    const g = new THREE.Group();
+    g.name = 'MainGateEntrancePiers';
+    g.userData = { floor: 'ground_floor' };
+
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x4b535e, roughness: 0.72, metalness: 0.12 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xcab596, roughness: 0.78, metalness: 0.05 });
+    const brassMat = this.materials.get('M-BRASS');
+    const lanternMat = new THREE.MeshBasicMaterial({ color: 0xffe4a8 });
+
+    // Matched proud charcoal-stone entrance piers framing G1 (Y: 0.0..7.5, H: 8.25 ft) + upright brass coach lanterns
+    const pierGeo = new THREE.BoxGeometry(1.04 * s, 8.25 * s, 0.92 * s);
+    const capGeo = new THREE.BoxGeometry(1.22 * s, 0.24 * s, 1.06 * s);
+
+    [
+      { zCenter: -7.96 * s }, // North pier (Y: 7.50..8.42)
+      { zCenter: 0.46 * s }   // South pier (Y: -0.92..0.00)
+    ].forEach(({ zCenter }) => {
+      const pier = new THREE.Mesh(pierGeo, stoneMat);
+      pier.position.set(-0.54 * s, 4.125 * s, zCenter);
+      pier.castShadow = true;
+      pier.receiveShadow = true;
+      g.add(pier);
+
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.12 * s, 0.90 * s, 0.98 * s), trimMat);
+      plinth.position.set(-0.54 * s, 0.45 * s, zCenter);
+      plinth.receiveShadow = true;
+      g.add(plinth);
+
+      const cap = new THREE.Mesh(capGeo, trimMat);
+      cap.position.set(-0.55 * s, 8.37 * s, zCenter);
+      cap.castShadow = true;
+      g.add(cap);
+
+      // Upright Brass Coach Lantern seated cleanly on front pier cap (X = -0.92, clear of W-EXT-S-P1 at X = -0.75)
+      const lx = -0.92 * s;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.22 * s, 0.14 * s, 12), brassMat);
+      base.position.set(lx, 8.56 * s, zCenter);
+      const globe = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * s, 0.14 * s, 0.34 * s, 12), lanternMat);
+      globe.position.set(lx, 8.79 * s, zCenter);
+      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.26 * s, 0.18 * s, 12), brassMat);
+      hood.position.set(lx, 9.04 * s, zCenter);
+      g.add(base, globe, hood);
+    });
+
+    mergeGroupByMaterial(g);
+    this.groups.garden.add(g);
+    this.allFitoutObjects.push(g);
+  }
+
+  _buildTerraceGardenUpgrade() {
+    const s = WORLD_SCALE;
+    const g = new THREE.Group();
+    g.name = 'TerraceGardenUpgrade';
+    g.userData = { floor: 'first_floor' };
+
+    const zFl = 22.50 * s;
+    const turfMat = new THREE.MeshStandardMaterial({ color: 0x3b7a3d, roughness: 0.92, metalness: 0.02 });
+    const stoneTrimMat = new THREE.MeshStandardMaterial({ color: 0xcab596, roughness: 0.84, metalness: 0.04 });
+    const teakMat = this.materials.get('M-WOOD-DARK');
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x262b32, roughness: 0.38, metalness: 0.76 });
+    const cushionMat = new THREE.MeshStandardMaterial({ color: 0xf4eee4, roughness: 0.88 });
+    const pillowMat = new THREE.MeshStandardMaterial({ color: 0xd96b27, roughness: 0.85 });
+    const brickMat = this.materials.get('M-POT-TERRACOTTA');
+    const leafMat = this.materials.get('M-PLANT-LUSH');
+    const roseMat = this.materials.get('M-FLOWER-ROSE');
+    const marigoldMat = this.materials.get('M-FLOWER-YELLOW');
+    const violetMat = this.materials.get('M-FLOWER-VIOLET');
+    const whiteFlowerMat = this.materials.get('M-FLOWER-WHITE');
+    const soilMat = this.materials.get('M-POT-SOIL');
+    const brassMat = this.materials.get('M-BRASS');
+    const waterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.08, metalness: 0.15 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffe099 });
+
+    // Helper: Curbed Turf Lawn Patch
+    const addLawnBed = (x1, x2, y1, y2) => {
+      const w = (x2 - x1) * s;
+      const d = (y2 - y1) * s;
+      const cx = ((x1 + x2) * 0.5) * s;
+      const cz = -((y1 + y2) * 0.5) * s;
+
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(w + 0.36 * s, 0.08 * s, d + 0.36 * s), stoneTrimMat);
+      curb.position.set(cx, zFl + 0.04 * s, cz);
+      curb.receiveShadow = true;
+      g.add(curb);
+
+      const turf = new THREE.Mesh(new THREE.BoxGeometry(w, 0.10 * s, d), turfMat);
+      turf.position.set(cx, zFl + 0.05 * s, cz);
+      turf.receiveShadow = true;
+      g.add(turf);
+    };
+
+    // 1. NORTH-WEST PERGOLA LOUNGE LAWN (X: 18.4..25.4, Y: 14.2..22.8 — clear of ladder & Gym walkway!)
+    addLawnBed(18.5, 25.3, 14.4, 22.7);
+
+    // Teak & Charcoal Pergola Frame (X: 18.9..24.9, Y: 14.9..22.1, Z: 22.58..30.3)
+    const pX1 = 18.9 * s, pX2 = 24.9 * s;
+    const pZ1 = -14.9 * s, pZ2 = -22.1 * s;
+    const pH = 7.75 * s;
+    const postGeo = new THREE.BoxGeometry(0.28 * s, pH, 0.28 * s);
+    [[pX1, pZ1], [pX2, pZ1], [pX1, pZ2], [pX2, pZ2]].forEach(([px, pz]) => {
+      const post = new THREE.Mesh(postGeo, steelMat);
+      post.position.set(px, zFl + 0.08 * s + pH * 0.5, pz);
+      post.castShadow = true;
+      g.add(post);
+    });
+
+    // Main outer pergola headers + 7 overhead teak slatted rafters + warm cafe string bulbs
+    const topY = zFl + 0.08 * s + pH;
+    const beamZGeo = new THREE.BoxGeometry(0.26 * s, 0.32 * s, 7.6 * s);
+    [pX1, pX2].forEach(px => {
+      const bz = new THREE.Mesh(beamZGeo, teakMat);
+      bz.position.set(px, topY + 0.16 * s, (pZ1 + pZ2) * 0.5);
+      bz.castShadow = true;
+      g.add(bz);
+    });
+    const slatGeo = new THREE.BoxGeometry(6.5 * s, 0.22 * s, 0.18 * s);
+    for (let i = 0; i < 8; i++) {
+      const sz = THREE.MathUtils.lerp(pZ1 + 0.2 * s, pZ2 - 0.2 * s, i / 7);
+      const slat = new THREE.Mesh(slatGeo, teakMat);
+      slat.position.set((pX1 + pX2) * 0.5, topY + 0.32 * s, sz);
+      slat.castShadow = true;
+      g.add(slat);
+
+      if (i % 2 === 1) {
+        [-1.8 * s, 1.8 * s].forEach(bx => {
+          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.095 * s, 8, 8), glowMat);
+          bulb.position.set((pX1 + pX2) * 0.5 + bx, topY + 0.14 * s, sz);
+          g.add(bulb);
+        });
+      }
+    }
+
+    // Teak Garden Lounge Sofa + Side Lounger + Coffee Table with Chai Service
+    const addLoungeSofa = (sx, sz, w, d, rotY = 0) => {
+      const sg = new THREE.Group();
+      sg.position.set(sx * s, zFl + 0.10 * s, -sz * s);
+      sg.rotation.y = rotY;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(w * s, 0.48 * s, d * s), teakMat);
+      base.position.y = 0.32 * s;
+      base.castShadow = true;
+      sg.add(base);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry((w - 0.2) * s, 0.34 * s, (d - 0.15) * s), cushionMat);
+      seat.position.y = 0.72 * s;
+      seat.castShadow = true;
+      sg.add(seat);
+      const backFrame = new THREE.Mesh(new THREE.BoxGeometry(w * s, 1.35 * s, 0.22 * s), teakMat);
+      backFrame.position.set(0, 1.05 * s, -d * 0.44 * s);
+      sg.add(backFrame);
+      const backCush = new THREE.Mesh(new THREE.BoxGeometry((w - 0.3) * s, 0.90 * s, 0.30 * s), cushionMat);
+      backCush.position.set(0, 1.25 * s, -d * 0.28 * s);
+      sg.add(backCush);
+      [-w * 0.34, w * 0.34].forEach(px => {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.65 * s, 0.55 * s, 0.24 * s), pillowMat);
+        pil.position.set(px * s, 1.15 * s, -d * 0.12 * s);
+        pil.rotation.x = -0.2;
+        sg.add(pil);
+      });
+      g.add(sg);
+    };
+    addLoungeSofa(22.1, 21.1, 4.4, 1.9, 0);              // North sofa facing South across terrace
+    addLoungeSofa(19.9, 17.6, 3.2, 1.8, Math.PI / 2);    // West lounger facing East
+
+    // Low Teak Coffee Table with Brass Chai Tray & Miniature Terracotta Planter
+    const tblTop = new THREE.Mesh(new THREE.BoxGeometry(2.3 * s, 0.12 * s, 1.5 * s), teakMat);
+    tblTop.position.set(22.3 * s, zFl + 1.08 * s, -17.9 * s);
+    tblTop.castShadow = true;
+    g.add(tblTop);
+    [-0.95, 0.95].forEach(lx => {
+      [-0.58, 0.58].forEach(lz => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12 * s, 0.95 * s, 0.12 * s), steelMat);
+        leg.position.set((22.3 + lx) * s, zFl + 0.58 * s, (-17.9 + lz) * s);
+        g.add(leg);
+      });
+    });
+    const tray = new THREE.Mesh(new THREE.CylinderGeometry(0.45 * s, 0.42 * s, 0.05 * s, 16), brassMat);
+    tray.position.set(22.3 * s, zFl + 1.16 * s, -17.9 * s);
+    g.add(tray);
+
+    // 2. EAST-CENTER TERRACE WATER FOUNTAIN LAWN SANCTUARY (X: 31.4..38.4, Y: 14.8..22.6)
+    addLawnBed(31.5, 38.3, 15.0, 22.5);
+
+    // Tiered Sandstone & Terracotta Fountain Feature centered at (34.9, 18.75)
+    const fx = 34.9 * s;
+    const fz = -18.75 * s;
+    const outerPool = new THREE.Mesh(new THREE.CylinderGeometry(1.75 * s, 1.95 * s, 0.55 * s, 24), stoneTrimMat);
+    outerPool.position.set(fx, zFl + 0.36 * s, fz);
+    outerPool.castShadow = true;
+    g.add(outerPool);
+    const waterPool = new THREE.Mesh(new THREE.CylinderGeometry(1.52 * s, 1.52 * s, 0.12 * s, 24), waterMat);
+    waterPool.position.set(fx, zFl + 0.60 * s, fz);
+    g.add(waterPool);
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * s, 0.44 * s, 1.15 * s, 16), brickMat);
+    pedestal.position.set(fx, zFl + 1.05 * s, fz);
+    g.add(pedestal);
+    const upperBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.92 * s, 0.42 * s, 0.36 * s, 20), brickMat);
+    upperBowl.position.set(fx, zFl + 1.65 * s, fz);
+    upperBowl.castShadow = true;
+    g.add(upperBowl);
+    const waterTop = new THREE.Mesh(new THREE.CylinderGeometry(0.76 * s, 0.76 * s, 0.06 * s, 18), waterMat);
+    waterTop.position.set(fx, zFl + 1.82 * s, fz);
+    g.add(waterTop);
+
+    // 4 Blooming Corner Shrub Mounds inside the Fountain Lawn
+    [
+      [32.2, 15.7, marigoldMat],
+      [37.6, 15.7, roseMat],
+      [32.2, 21.8, violetMat],
+      [37.6, 21.8, whiteFlowerMat]
+    ].forEach(([bx, by, fMat]) => {
+      const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68 * s, 1), leafMat);
+      mound.position.set(bx * s, zFl + 0.48 * s, -by * s);
+      mound.scale.set(1.1, 0.8, 1.1);
+      mound.castShadow = true;
+      g.add(mound);
+      for (let f = 0; f < 5; f++) {
+        const a = (f / 5) * Math.PI * 2;
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.11 * s, 6, 6), fMat);
+        fl.position.set(
+          (bx + Math.cos(a) * 0.42) * s,
+          zFl + (0.72 + (f % 2) * 0.14) * s,
+          -(by + Math.sin(a) * 0.42) * s
+        );
+        g.add(fl);
+      }
+    });
+
+    // 3. SOUTH PARAPET STEPPED TERRACOTTA GARDEN BED + TRELLIS (X: 31.2..45.2, Y: 0.35..2.05)
+    const bedW = 14.0 * s;
+    const bedD = 1.65 * s;
+    const bedX = 38.2 * s;
+    const bedZ = -1.20 * s;
+    const planterBox = new THREE.Mesh(new THREE.BoxGeometry(bedW, 0.95 * s, bedD), brickMat);
+    planterBox.position.set(bedX, zFl + 0.475 * s, bedZ);
+    planterBox.castShadow = true;
+    planterBox.receiveShadow = true;
+    g.add(planterBox);
+    const bedSoil = new THREE.Mesh(new THREE.BoxGeometry(bedW - 0.24 * s, 0.08 * s, bedD - 0.24 * s), soilMat);
+    bedSoil.position.set(bedX, zFl + 0.94 * s, bedZ);
+    g.add(bedSoil);
+
+    // Dense alternating bougainvillea / jasmine hedge & blossoms along South raised bed
+    const flowerCycle = [roseMat, marigoldMat, violetMat, whiteFlowerMat];
+    for (let i = 0; i < 11; i++) {
+      const px = (31.9 + i * 1.26) * s;
+      const sh = new THREE.Mesh(new THREE.DodecahedronGeometry((0.55 + (i % 2) * 0.12) * s, 1), leafMat);
+      sh.position.set(px, zFl + 1.32 * s, bedZ);
+      sh.castShadow = true;
+      g.add(sh);
+
+      const fm = flowerCycle[i % flowerCycle.length];
+      [-0.28 * s, 0.28 * s].forEach((ox, idx) => {
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.11 * s, 6, 6), fm);
+        fl.position.set(px + ox * 0.7, zFl + (1.62 + idx * 0.14) * s, bedZ + (idx === 0 ? -0.22 : 0.22) * s);
+        g.add(fl);
+      });
+    }
+
+    // 4. SANDSTONE STEPPING PAVERS (Connecting Gym Doorway <-> Pergola <-> Stair Promenade <-> Garden)
+    const paverGeo = new THREE.CylinderGeometry(0.58 * s, 0.62 * s, 0.06 * s, 12);
+    const pavers = [
+      [15.8, 13.0], [17.5, 13.2], [19.4, 13.3], [21.3, 13.4], [23.2, 13.4], [25.2, 13.4],
+      [27.2, 13.4], [29.2, 13.4], [31.2, 13.4], [33.2, 13.5], [35.2, 13.6], [37.2, 13.6]
+    ];
+    pavers.forEach(([px, py]) => {
+      const pv = new THREE.Mesh(paverGeo, stoneTrimMat);
+      pv.position.set(px * s, zFl + 0.03 * s, -py * s);
+      pv.receiveShadow = true;
+      g.add(pv);
+    });
+
+    // 5. FOUR BRASS GARDEN PATHWAY BOLLARDS
+    [[18.2, 14.05], [24.9, 14.05], [31.2, 14.55], [38.6, 14.55]].forEach(([lx, ly]) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * s, 0.10 * s, 1.25 * s, 10), steelMat);
+      post.position.set(lx * s, zFl + 0.625 * s, -ly * s);
+      post.castShadow = true;
+      g.add(post);
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.095 * s, 0.095 * s, 0.24 * s, 10), glowMat);
+      lamp.position.set(lx * s, zFl + 1.32 * s, -ly * s);
+      g.add(lamp);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.14 * s, 0.10 * s, 10), brassMat);
+      cap.position.set(lx * s, zFl + 1.48 * s, -ly * s);
+      g.add(cap);
+    });
+
+    mergeGroupByMaterial(g);
+    this.groups.garden.add(g);
     this.allFitoutObjects.push(g);
   }
 

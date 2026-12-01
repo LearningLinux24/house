@@ -180,7 +180,7 @@ export const DOOR_SPECS = [
   },
 
   // ── EXTERIOR BOUNDARY GATES (HIGH REALISM) ──────────────────────────────
-  // Main Pedestrian Entrance Gate (Dual Leaves)
+  // Main Pedestrian Entrance Gate (Dual Leaves — full 7.8 ft architectural height)
   {
     id: 'G1-L1',
     pairId: 'G1',
@@ -188,7 +188,7 @@ export const DOOR_SPECS = [
     floor: 'ground_floor',
     material: 'M-GATE-MS',
     isGate: true,
-    box: [-0.435, -0.315, 0.020, 3.730, 0.150, 5.650],
+    box: [-0.435, -0.315, 0.020, 3.730, 0.150, 7.800],
     axis: 'Y',
     hinge: [-0.375, 0.020], // South post
     dir: '+Y',
@@ -201,7 +201,7 @@ export const DOOR_SPECS = [
     floor: 'ground_floor',
     material: 'M-GATE-MS',
     isGate: true,
-    box: [-0.435, -0.315, 3.770, 7.480, 0.150, 5.650],
+    box: [-0.435, -0.315, 3.770, 7.480, 0.150, 7.800],
     axis: 'Y',
     hinge: [-0.375, 7.480], // North post
     dir: '-Y',
@@ -396,13 +396,15 @@ export class DoorManager {
           : new THREE.Vector3(0, 0, +width / 2);
       }
 
-      const mat = this.materials.get(spec.material);
+      const mat = spec.isGate
+        ? new THREE.MeshBasicMaterial({ visible: false })
+        : this.materials.get(spec.material);
       const leafMesh = new THREE.Mesh(geo, mat);
       leafMesh.position.copy(meshOffset);
-      leafMesh.castShadow = true;
-      leafMesh.receiveShadow = true;
+      leafMesh.castShadow = !spec.isGate;
+      leafMesh.receiveShadow = !spec.isGate;
 
-      // Modern Door Details (Gate vs Glazed Balcony vs Carved Panelled Teak/PVC Door)
+      // Modern Door Details (Open-Louver Gate vs Glazed Balcony vs Carved Panelled Teak/PVC Door)
       if (spec.isGate) {
         this.addGateDetails(leafMesh, spec, width, height, thickness, s);
       } else if (spec.isGlazed) {
@@ -704,14 +706,35 @@ export class DoorManager {
 
     const isAxisX = spec.axis === 'X';
     const frameTubeSize = 0.16 * s; // 2.2 inches RHS square tube
-    const kickHeight = Math.min(1.8 * s, height * 0.28);
+    const kickHeight = Math.min(1.8 * s, height * 0.25);
     const kickY = -height / 2 + kickHeight / 2;
 
+    // 0. Open Outer RHS Perimeter Steel Tube Frame (Stiles + Top/Bottom Rails)
+    const stileGeo = isAxisX
+      ? new THREE.BoxGeometry(frameTubeSize, height, thickness)
+      : new THREE.BoxGeometry(thickness, height, frameTubeSize);
+    [-width / 2 + frameTubeSize / 2, width / 2 - frameTubeSize / 2].forEach(offset => {
+      const stile = new THREE.Mesh(stileGeo, msMat);
+      stile.position.set(isAxisX ? offset : 0, 0, isAxisX ? 0 : offset);
+      stile.castShadow = true;
+      group.add(stile);
+    });
+    const railLen = width - frameTubeSize * 2;
+    const railGeo = isAxisX
+      ? new THREE.BoxGeometry(railLen, frameTubeSize, thickness)
+      : new THREE.BoxGeometry(thickness, frameTubeSize, railLen);
+    [-height / 2 + frameTubeSize / 2, height / 2 - frameTubeSize / 2].forEach(ry => {
+      const rail = new THREE.Mesh(railGeo, msMat);
+      rail.position.set(0, ry, 0);
+      rail.castShadow = true;
+      group.add(rail);
+    });
+
     // 1. Solid lower kick-plate (bottom section of gate)
-    const kickWidth = width - frameTubeSize;
+    const kickWidth = width - frameTubeSize * 2;
     const kickGeo = isAxisX
-      ? new THREE.BoxGeometry(kickWidth, kickHeight, thickness * 0.7)
-      : new THREE.BoxGeometry(thickness * 0.7, kickHeight, kickWidth);
+      ? new THREE.BoxGeometry(kickWidth, kickHeight, thickness * 0.72)
+      : new THREE.BoxGeometry(thickness * 0.72, kickHeight, kickWidth);
     const kickMesh = new THREE.Mesh(kickGeo, msMat);
     kickMesh.position.set(0, kickY, 0);
     kickMesh.castShadow = true;
@@ -724,14 +747,14 @@ export class DoorManager {
     );
     kickMesh.add(kickEdge);
 
-    // 2. Horizontal architectural slats / privacy louvers (middle to top section)
-    const numSlats = spec.isGate && width > 4.5 * s ? 9 : 7;
-    const slatStartY = kickY + kickHeight / 2 + 0.16 * s;
-    const slatEndY = height / 2 - 0.22 * s;
-    const slatSpacing = (slatEndY - slatStartY) / numSlats;
-    const slatHeight = 0.14 * s;
-    const slatThick = thickness * 0.6;
-    const slatWidth = width - frameTubeSize * 1.5;
+    // 2. Open-Air Horizontal Architectural Steel Slats / Louvers with Crisp Light Gaps
+    const numSlats = height > 6.5 * s ? 10 : (spec.isGate && width > 4.5 * s ? 9 : 7);
+    const slatStartY = kickY + kickHeight / 2 + 0.22 * s;
+    const slatEndY = height / 2 - frameTubeSize - 0.14 * s;
+    const slatSpacing = (slatEndY - slatStartY) / Math.max(1, numSlats - 1);
+    const slatHeight = 0.16 * s;
+    const slatThick = thickness * 0.85;
+    const slatWidth = width - frameTubeSize * 2;
 
     for (let i = 0; i < numSlats; i++) {
       const curY = slatStartY + i * slatSpacing;
@@ -744,9 +767,9 @@ export class DoorManager {
       group.add(slatMesh);
     }
 
-    // 3. Contemporary Vertical Stainless Steel Pull Handle Bar (on meeting stile)
-    const handleBarHeight = Math.min(3.2 * s, height * 0.55);
-    const handleY = 0; // centered at mid-height
+    // 3. Contemporary Vertical Stainless Steel Pull Handle Bar (at comfortable chest height)
+    const handleBarHeight = Math.min(3.2 * s, height * 0.48);
+    const handleY = height > 6.5 * s ? -0.35 * s : 0;
     const handleOffset = (width / 2) - frameTubeSize * 1.2;
     const barRadius = 0.038 * s;
 
