@@ -330,14 +330,37 @@ export class VehicleManager {
       this.carGroup.add(gripMesh);
     });
 
-    // ── 2. Muscular Lower Body Shell & Waist Rub-Strip ────────────────────────
-    // Main lower body solid (plinth up to window sill level)
-    const lowerBodyGeo = new THREE.BoxGeometry(5.4 * s, 1.35 * s, 12.8 * s);
-    const lowerBodyMesh = new THREE.Mesh(lowerBodyGeo, bodyPaintMat);
-    lowerBodyMesh.position.set(0, 1.62 * s, 0);
-    lowerBodyMesh.castShadow = true;
-    lowerBodyMesh.receiveShadow = true;
-    this.carGroup.add(lowerBodyMesh);
+    // ── 2. Hollow Lower Body Shell (leaves cabin open so full SUV interior is unobstructed) ──
+    const lowerY = 1.62 * s;
+    const lowerH = 1.35 * s;
+
+    // Front engine bay block (Z = +1.85 to +6.40)
+    const frontNoseMesh = new THREE.Mesh(new THREE.BoxGeometry(5.4 * s, lowerH, 4.55 * s), bodyPaintMat);
+    frontNoseMesh.position.set(0, lowerY, 4.125 * s);
+    frontNoseMesh.castShadow = true;
+    frontNoseMesh.receiveShadow = true;
+    this.carGroup.add(frontNoseMesh);
+
+    // Rear luggage trunk bulkhead behind rear bench (Z = -6.40 to -3.30)
+    const rearBootMesh = new THREE.Mesh(new THREE.BoxGeometry(5.4 * s, lowerH, 3.10 * s), bodyPaintMat);
+    rearBootMesh.position.set(0, lowerY, -4.85 * s);
+    rearBootMesh.castShadow = true;
+    rearBootMesh.receiveShadow = true;
+    this.carGroup.add(rearBootMesh);
+
+    // Left & Right outer door skins flanking the hollow passenger cabin (Z = -3.30 to +1.85)
+    [-2.56 * s, 2.56 * s].forEach(sx => {
+      const sideDoorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.28 * s, lowerH, 5.15 * s), bodyPaintMat);
+      sideDoorMesh.position.set(sx, lowerY, -0.725 * s);
+      sideDoorMesh.castShadow = true;
+      sideDoorMesh.receiveShadow = true;
+      this.carGroup.add(sideDoorMesh);
+    });
+
+    // Under-cabin steel floorpan sitting cleanly below cabin carpet & seats (Y = 0.89..1.03)
+    const floorPanMesh = new THREE.Mesh(new THREE.BoxGeometry(5.2 * s, 0.14 * s, 5.20 * s), darkTrimMat);
+    floorPanMesh.position.set(0, 0.96 * s, -0.725 * s);
+    this.carGroup.add(floorPanMesh);
 
     // Continuous horizontal protective waist rub-strip with chrome insert
     [-2.73 * s, 2.73 * s].forEach(wx => {

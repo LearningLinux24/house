@@ -269,6 +269,14 @@ export class FitoutBuilder {
       return this.createKitchenSink(item);
     }
 
+    // Specialized Hallway Vanity Base Cabinet & Oval-Cutout Granite Countertop
+    if (item.id === 'HW-01') {
+      return this.createHallwayVanityCabinet(item);
+    }
+    if (item.id === 'HW-02') {
+      return this.createHallwayVanityTop(item);
+    }
+
     // Specialized Ceramic Washbasins (Hollow Contoured Bowl, Pop-Up Stopper & Overflow)
     if (
       item.id === 'WW-02' ||
@@ -1132,6 +1140,118 @@ export class FitoutBuilder {
     return group;
   }
 
+  createHallwayVanityCabinet(item) {
+    const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
+    const sizeX = xmax - xmin;
+    const sizeY = zmax - zmin; // 12.0 -> 14.6 (2.6 ft)
+    const sizeZ = ymax - ymin; // 3.00 -> 6.75 (3.75 ft)
+    const posX = (xmin + xmax) / 2;
+    const posY = (zmin + zmax) / 2;
+    const posZ = -((ymin + ymax) / 2);
+    const s = WORLD_SCALE;
+
+    const group = new THREE.Group();
+    group.name = `HallwayVanityCabinet_${item.id}`;
+    group.position.set(posX, posY, posZ);
+
+    const lamMat = this.materials.get('M-LAMINATE-GREY');
+    const chromeMat = this.materials.get('M-CHROME');
+
+    // Bottom cabinet carcass below sink well (leaves upper sink bay open so HW-03 sits unobstructed)
+    const lowerH = sizeY * 0.72; // 12.00 -> 13.87 (sink drops down to 14.00)
+    const lowerBox = new THREE.Mesh(new THREE.BoxGeometry(sizeX, lowerH, sizeZ), lamMat);
+    lowerBox.position.set(0, -sizeY / 2 + lowerH / 2, 0);
+    lowerBox.castShadow = true;
+    lowerBox.receiveShadow = true;
+    group.add(lowerBox);
+
+    // Side & front/rear upper carcass surrounds framing the basin bay (13.87 -> 14.60)
+    const upperH = sizeY - lowerH;
+    const upperY = sizeY / 2 - upperH / 2;
+    // South & North flanking compartments (Y: 3.00..4.00 and 5.70..6.75 -> depth ~1.02 * s each)
+    const sideZ = 1.02 * s;
+    [-sizeZ / 2 + sideZ / 2, sizeZ / 2 - sideZ / 2].forEach(pz => {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(sizeX, upperH, sideZ), lamMat);
+      side.position.set(0, upperY, pz);
+      side.castShadow = true;
+      side.receiveShadow = true;
+      group.add(side);
+    });
+    // West back apron & East top front apron rail flanking HW-03
+    const bayZ = sizeZ - sideZ * 2;
+    const rearApron = new THREE.Mesh(new THREE.BoxGeometry(0.24 * s, upperH, bayZ), lamMat);
+    rearApron.position.set(-sizeX / 2 + 0.12 * s, upperY, 0);
+    group.add(rearApron);
+    const frontApron = new THREE.Mesh(new THREE.BoxGeometry(0.32 * s, upperH, bayZ), lamMat);
+    frontApron.position.set(sizeX / 2 - 0.16 * s, upperY, 0);
+    frontApron.castShadow = true;
+    group.add(frontApron);
+
+    // Subtle East-facing twin cabinet doors & chrome pulls
+    [-sizeZ * 0.245, sizeZ * 0.245].forEach((dz, idx) => {
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.04 * s, sizeY * 0.88, sizeZ * 0.46), lamMat);
+      door.position.set(sizeX / 2 + 0.015 * s, 0, dz);
+      door.castShadow = true;
+      group.add(door);
+
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018 * s, 0.018 * s, 0.42 * s, 8), chromeMat);
+      handle.position.set(sizeX / 2 + 0.055 * s, 0.18 * s, dz + (idx === 0 ? 0.14 : -0.14) * s);
+      group.add(handle);
+    });
+
+    mergeGroupByMaterial(group);
+    return group;
+  }
+
+  createHallwayVanityTop(item) {
+    const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
+    const sizeX = xmax - xmin; // 2.075 * s
+    const sizeY = zmax - zmin; // 0.15 * s
+    const sizeZ = ymax - ymin; // 3.75 * s
+    const posX = (xmin + xmax) / 2;
+    const posY = (zmin + zmax) / 2;
+    const posZ = -((ymin + ymax) / 2);
+    const s = WORLD_SCALE;
+
+    const group = new THREE.Group();
+    group.name = `HallwayVanityTop_${item.id}`;
+    group.position.set(posX, posY, posZ);
+
+    const graniteMat = this.materials.get('M-GRANITE-BLACK');
+
+    // Extrude black granite slab with a fitted oval hole centered at HW-03 (X = 35.20, Y_cad = 4.85)
+    // Relative to HW-02 center (X = 35.2875, Y_cad = 4.875) -> Three local x = -0.0875*s, z = +0.025*s
+    const hw = sizeX * 0.5;
+    const hd = sizeZ * 0.5;
+    const shape = new THREE.Shape();
+    shape.moveTo(-hw, -hd);
+    shape.lineTo(hw, -hd);
+    shape.lineTo(hw, hd);
+    shape.lineTo(-hw, hd);
+    shape.closePath();
+
+    // Hole in Shape XY before rotatingX(-PI/2): local +X = Shape +X, local -Z = Shape +Y -> Shape y = -localZ
+    const hole = new THREE.Path();
+    const sinkRelX = (35.200 - 35.2875) * s;
+    const sinkRelShapeY = -(4.875 - 4.850) * s;
+    hole.absellipse(sinkRelX, sinkRelShapeY, 0.62 * s, 0.71 * s, 0, Math.PI * 2, true, 0);
+    shape.holes.push(hole);
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: sizeY,
+      bevelEnabled: false,
+      curveSegments: 32
+    });
+    geo.rotateX(-Math.PI / 2);
+    const topMesh = new THREE.Mesh(geo, graniteMat);
+    topMesh.position.y = -sizeY * 0.5;
+    topMesh.castShadow = true;
+    topMesh.receiveShadow = true;
+    group.add(topMesh);
+
+    return group;
+  }
+
   createBathroomBasin(item) {
     const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
     const sizeX = xmax - xmin;
@@ -1148,10 +1268,10 @@ export class FitoutBuilder {
     group.position.set(posX, posY, posZ);
 
     const ceramicMat = new THREE.MeshStandardMaterial({
-      color: 0xfafcff,
-      roughness: 0.10,
-      metalness: 0.04,
-      envMapIntensity: 1.15
+      color: 0xf7f9fc,
+      roughness: 0.14,
+      metalness: 0.03,
+      envMapIntensity: 1.05
     });
     const chromeMat = this.materials.get('M-CHROME') || new THREE.MeshStandardMaterial({
       color: 0xe8eaed,
@@ -1162,120 +1282,74 @@ export class FitoutBuilder {
     const isVanity = item.id === 'HW-03';
     const bowlH = sizeY;
 
-    // 1. Watertight Sculpted Hollow Ceramic Basin (LatheGeometry elliptical shell)
-    // Inner drain floor (-0.36) -> sweeping concave sides -> rolled porcelain rim -> outer belly -> base
+    // 1. Outward-winding closed LatheGeometry cross-section:
+    // Ascending Y on outer shell -> OUTWARD normals (+r)
+    // Descending Y on inner bowl -> INWARD-AND-UPWARD normals (-r, +y) facing viewer cleanly!
     const profile = [
-      new THREE.Vector2(0.000, -bowlH * 0.36),
-      new THREE.Vector2(0.115, -bowlH * 0.35),
-      new THREE.Vector2(0.245, -bowlH * 0.28),
-      new THREE.Vector2(0.345, -bowlH * 0.12),
-      new THREE.Vector2(0.398,  bowlH * 0.14),
-      new THREE.Vector2(0.420,  bowlH * 0.38),
-      new THREE.Vector2(0.438,  bowlH * 0.48),
-      new THREE.Vector2(0.468,  bowlH * 0.50),
-      new THREE.Vector2(0.495,  bowlH * 0.48),
-      new THREE.Vector2(0.500,  bowlH * 0.38),
-      new THREE.Vector2(0.485,  bowlH * 0.20),
-      new THREE.Vector2(0.438, -bowlH * 0.06),
-      new THREE.Vector2(0.348, -bowlH * 0.31),
-      new THREE.Vector2(0.225, -bowlH * 0.46),
-      new THREE.Vector2(0.000, -bowlH * 0.50),
+      new THREE.Vector2(0.000, -bowlH * 0.50), // 0: outer bottom center
+      new THREE.Vector2(0.220, -bowlH * 0.46), // 1: pedestal seat
+      new THREE.Vector2(0.350, -bowlH * 0.30), // 2: lower apron
+      new THREE.Vector2(0.440, -bowlH * 0.04), // 3: mid belly
+      new THREE.Vector2(0.486,  bowlH * 0.22), // 4: upper wall
+      new THREE.Vector2(0.500,  bowlH * 0.39), // 5: outer lip shoulder
+      new THREE.Vector2(0.495,  bowlH * 0.48), // 6: outer rolled lip
+      new THREE.Vector2(0.468,  bowlH * 0.50), // 7: top crest
+      new THREE.Vector2(0.436,  bowlH * 0.48), // 8: inner rolled lip
+      new THREE.Vector2(0.416,  bowlH * 0.37), // 9: inner top wall
+      new THREE.Vector2(0.392,  bowlH * 0.13), // 10: inner steep wall
+      new THREE.Vector2(0.336, -bowlH * 0.13), // 11: inner lower curve
+      new THREE.Vector2(0.238, -bowlH * 0.28), // 12: inner floor transition
+      new THREE.Vector2(0.112, -bowlH * 0.34), // 13: drain surround
+      new THREE.Vector2(0.000, -bowlH * 0.35), // 14: inner drain center
     ];
 
-    const latheGeo = new THREE.LatheGeometry(profile, 32);
-    const bowlW = isVanity ? sizeX * 0.98 : sizeX * 0.96;
-    const bowlD = isVanity ? sizeZ * 0.96 : sizeZ * 0.80;
-    const bowlShiftZ = isVanity ? 0 : sizeZ * 0.09; // forward offset leaves rear tap deck
-    latheGeo.scale(bowlW, 1.0, bowlD);
+    const latheGeo = new THREE.LatheGeometry(profile, 48);
+    if (!isVanity) {
+      // Sculpt seamlessly into a 1-piece D-shaped basin with an integrated rear tap rim (zero attached boxes!)
+      const posAttr = latheGeo.getAttribute('position');
+      const pCount = profile.length;
+      for (let idx = 0; idx < posAttr.count; idx++) {
+        const ringIdx = idx % pCount;
+        let x = posAttr.getX(idx);
+        let z = posAttr.getZ(idx);
+        const r = Math.hypot(x, z);
+        if (r > 1e-5) {
+          const ux = x / r;
+          const uz = z / r;
+          if (ringIdx <= 7) {
+            // Outer shell: smoothly hug rear wall (-Z) in rounded D-contour
+            if (uz < 0) {
+              const p = 3.2;
+              const squircle = Math.min(1.18, Math.pow(Math.pow(Math.abs(ux), p) + Math.pow(Math.abs(uz), p), -1 / p));
+              const rearWeight = Math.min(1, -uz * 1.4);
+              const sFactor = 1.0 + (squircle - 1.0) * rearWeight;
+              x *= sFactor;
+              z *= sFactor;
+            }
+          } else {
+            // Inner hollow bowl: softly shift cavity forward & flatten rear basin chord so
+            // the ceramic rim itself forms an integrated smooth tap deck along -Z!
+            z = z * 0.80 + 0.085 * (ringIdx <= 9 ? 1.0 : 0.9);
+          }
+        }
+        posAttr.setXYZ(idx, x, posAttr.getY(idx), z);
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    latheGeo.scale(isVanity ? sizeX : sizeX * 0.98, 1.0, isVanity ? sizeZ : sizeZ * 0.98);
     latheGeo.computeVertexNormals();
 
     const bowlMesh = new THREE.Mesh(latheGeo, ceramicMat);
-    bowlMesh.position.set(0, isVanity ? 0.04 * s : 0, bowlShiftZ);
+    bowlMesh.position.set(0, isVanity ? 0.04 * s : 0, 0);
     bowlMesh.castShadow = true;
     bowlMesh.receiveShadow = true;
     group.add(bowlMesh);
 
-    // 2. Sculpted Contoured Rear Ceramic Tap Ledge (for wall-hung & pedestal basins)
-    if (!isVanity) {
-      const deckW = sizeX * 0.84;
-      const deckD = sizeZ * 0.28;
-      const deckH = bowlH * 0.14;
-      const hw = deckW * 0.5;
-      const hd = deckD * 0.5;
-      const r = Math.min(hw * 0.30, hd * 0.45);
-      const shape = new THREE.Shape();
-      shape.moveTo(-hw, -hd);
-      shape.lineTo(hw, -hd);
-      shape.lineTo(hw, hd - r);
-      shape.quadraticCurveTo(hw, hd, hw - r, hd);
-      shape.lineTo(-hw + r, hd);
-      shape.quadraticCurveTo(-hw, hd, -hw, hd - r);
-      shape.closePath();
-
-      const deckGeo = new THREE.ExtrudeGeometry(shape, {
-        depth: deckH * 0.72,
-        bevelEnabled: true,
-        bevelSegments: 2,
-        steps: 1,
-        bevelSize: 0.02 * s,
-        bevelThickness: deckH * 0.14
-      });
-      deckGeo.rotateX(Math.PI / 2);
-      const deckMesh = new THREE.Mesh(deckGeo, ceramicMat);
-      deckMesh.position.set(0, bowlH * 0.50, -sizeZ * 0.50 + hd);
-      deckMesh.castShadow = true;
-      deckMesh.receiveShadow = true;
-      group.add(deckMesh);
-
-      // Subtle ceramic upstand splash-lip flush against wall
-      const lipMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(deckW * 0.94, bowlH * 0.10, 0.045 * s),
-        ceramicMat
-      );
-      lipMesh.position.set(0, bowlH * 0.53, -sizeZ * 0.50 + 0.0225 * s);
-      group.add(lipMesh);
-    } else {
-      // Sculpted overmount ceramic collar plate sealing all 4 corners of granite cutout
-      const outerW = sizeX + 0.14 * s;
-      const outerD = sizeZ + 0.14 * s;
-      const hw = outerW * 0.5;
-      const hd = outerD * 0.5;
-      const r = 0.12 * s;
-      const plate = new THREE.Shape();
-      plate.moveTo(-hw + r, -hd);
-      plate.lineTo(hw - r, -hd);
-      plate.quadraticCurveTo(hw, -hd, hw, -hd + r);
-      plate.lineTo(hw, hd - r);
-      plate.quadraticCurveTo(hw, hd, hw - r, hd);
-      plate.lineTo(-hw + r, hd);
-      plate.quadraticCurveTo(-hw, hd, -hw, hd - r);
-      plate.lineTo(-hw, -hd + r);
-      plate.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
-
-      const hole = new THREE.Path();
-      hole.absellipse(0, 0, bowlW * 0.43, bowlD * 0.43, 0, Math.PI * 2, true, 0);
-      plate.holes.push(hole);
-
-      const collarGeo = new THREE.ExtrudeGeometry(plate, {
-        depth: 0.045 * s,
-        bevelEnabled: true,
-        bevelSegments: 2,
-        steps: 1,
-        bevelSize: 0.015 * s,
-        bevelThickness: 0.015 * s
-      });
-      collarGeo.rotateX(Math.PI / 2);
-      const collarMesh = new THREE.Mesh(collarGeo, ceramicMat);
-      collarMesh.position.set(0, bowlH * 0.50 + 0.04 * s, 0);
-      collarMesh.castShadow = true;
-      collarMesh.receiveShadow = true;
-      group.add(collarMesh);
-    }
-
-    // 3. Chrome Click-Clack Pop-Up Drain Assembly & Outer Bezel Ring
-    const drainY = (isVanity ? 0.04 * s : 0) - bowlH * 0.345;
-    const drainZ = isVanity ? 0 : bowlShiftZ;
-    const drainR = Math.min(bowlW, bowlD) * 0.075;
+    // Chrome Click-Clack Pop-Up Drain & Overflow Ring
+    const drainY = (isVanity ? 0.04 * s : 0) - bowlH * 0.34;
+    const drainZ = isVanity ? 0 : 0.075 * sizeZ;
+    const drainR = Math.min(sizeX, sizeZ) * 0.072;
 
     const drainBezel = new THREE.Mesh(
       new THREE.CylinderGeometry(drainR * 1.32, drainR * 1.45, 0.015 * s, 20),
@@ -1291,16 +1365,15 @@ export class FitoutBuilder {
     drainCap.position.set(0, drainY + 0.010 * s, drainZ);
     group.add(drainCap);
 
-    // 4. Chrome Overflow Escutcheon Ring (on inner rear/side wall facing user)
     const overflow = new THREE.Mesh(
       new THREE.TorusGeometry(drainR * 0.42, 0.009 * s, 8, 16),
       chromeMat
     );
     if (isVanity) {
       overflow.rotation.y = Math.PI / 2;
-      overflow.position.set(-bowlW * 0.405, bowlH * 0.24 + 0.04 * s, 0);
+      overflow.position.set(-sizeX * 0.398, bowlH * 0.22 + 0.04 * s, 0);
     } else {
-      overflow.position.set(0, bowlH * 0.22, bowlShiftZ - bowlD * 0.405);
+      overflow.position.set(0, bowlH * 0.22, drainZ - sizeZ * 0.325);
     }
     group.add(overflow);
 

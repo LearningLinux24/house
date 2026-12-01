@@ -18,9 +18,9 @@ export const SINK_SPECS = [
     name: 'West Bathroom Basin Tap',
     floor: 'ground_floor',
     x: 10.875,
-    y_cad: 23.02,
+    y_cad: 23.06,
     z_cad: 4.24,
-    basinZ: 3.70,
+    basinZ: 3.75,
     facing: 'South'
   },
   {
@@ -28,9 +28,9 @@ export const SINK_SPECS = [
     name: 'East Bathroom Basin Tap',
     floor: 'ground_floor',
     x: 40.275,
-    y_cad: 23.02,
+    y_cad: 23.06,
     z_cad: 4.24,
-    basinZ: 3.70,
+    basinZ: 3.75,
     facing: 'South'
   },
 
@@ -50,9 +50,9 @@ export const SINK_SPECS = [
     name: 'Basin Niche Tap',
     floor: 'first_floor',
     x: 15.625,
-    y_cad: 23.02,
+    y_cad: 23.06,
     z_cad: 14.74,
-    basinZ: 14.20,
+    basinZ: 14.25,
     facing: 'South'
   },
   {
@@ -60,9 +60,9 @@ export const SINK_SPECS = [
     name: 'Bathroom 1 Basin Tap',
     floor: 'first_floor',
     x: 18.875,
-    y_cad: 23.02,
+    y_cad: 23.06,
     z_cad: 14.74,
-    basinZ: 14.20,
+    basinZ: 14.25,
     facing: 'South'
   },
   {
@@ -70,9 +70,9 @@ export const SINK_SPECS = [
     name: 'Bathroom 2 Basin Tap',
     floor: 'first_floor',
     x: 38.875,
-    y_cad: 23.02,
+    y_cad: 23.06,
     z_cad: 14.74,
-    basinZ: 14.20,
+    basinZ: 14.25,
     facing: 'South'
   },
   {

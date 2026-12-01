@@ -67,7 +67,8 @@ export const STORAGE_SPECS = {
       box: [16.550, 19.450, 4.400, 6.350, 1.500, 4.080],
       faceDir: 'North',
       isDoubleDoor: true,
-      isBase: true
+      isBase: true,
+      omitTopPanel: true
     },
     {
       id: 'CUPBOARD-GF-KIT-PANTRY',
@@ -99,7 +100,8 @@ export const STORAGE_SPECS = {
       box: [3.650, 5.600, 6.800, 9.700, 12.000, 14.580],
       faceDir: 'East',
       isDoubleDoor: true,
-      isBase: true
+      isBase: true,
+      omitTopPanel: true
     },
     {
       id: 'CUPBOARD-1F-KIT-SOUTH',
@@ -563,12 +565,23 @@ export class StorageManager {
       backMesh.position.set(0, 0, depth / 2 - wallThick / 2);
       group.add(backMesh);
 
-      [-height / 2 + wallThick / 2, height / 2 - wallThick / 2].forEach(py => {
-        const tbGeo = new THREE.BoxGeometry(width, wallThick, depth);
-        const tbMesh = new THREE.Mesh(tbGeo, greyLaminateMat);
-        tbMesh.position.set(0, py, 0);
-        group.add(tbMesh);
-      });
+      // Bottom panel always solid; under-sink cupboards keep narrow rails so sink bowls hang unobstructed
+      const bottomPanel = new THREE.Mesh(new THREE.BoxGeometry(width, wallThick, depth), greyLaminateMat);
+      bottomPanel.position.set(0, -height / 2 + wallThick / 2, 0);
+      group.add(bottomPanel);
+      if (spec.omitTopPanel) {
+        const railD = Math.min(0.14 * s, depth * 0.12);
+        const railGeo = new THREE.BoxGeometry(width, wallThick, railD);
+        [-depth / 2 + railD / 2, depth / 2 - railD / 2].forEach(pz => {
+          const rail = new THREE.Mesh(railGeo, greyLaminateMat);
+          rail.position.set(0, height / 2 - wallThick / 2, pz);
+          group.add(rail);
+        });
+      } else {
+        const topPanel = new THREE.Mesh(new THREE.BoxGeometry(width, wallThick, depth), greyLaminateMat);
+        topPanel.position.set(0, height / 2 - wallThick / 2, 0);
+        group.add(topPanel);
+      }
 
       [-width / 2 + wallThick / 2, width / 2 - wallThick / 2].forEach(px => {
         const sideGeo = new THREE.BoxGeometry(wallThick, height, depth);

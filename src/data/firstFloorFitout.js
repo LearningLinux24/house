@@ -345,10 +345,7 @@ const LOBBY = [
 // 8.7  Hallway (F12)
 const HALLWAY = [
   { id: 'HW-01', name: 'Vanity base cabinet 2×3.75 ft',  category: 'furniture', type: 'furniture', box: [34.250, 36.250, 3.000, 6.750, 12.000, 14.600], material: 'M-LAMINATE-GREY' },
-  { id: 'HW-02-S', name: 'Granite vanity top south',     category: 'furniture', type: 'furniture', box: [34.250, 36.325, 3.000, 4.050, 14.600, 14.750], material: 'M-GRANITE-BLACK' },
-  { id: 'HW-02-N', name: 'Granite vanity top north',     category: 'furniture', type: 'furniture', box: [34.250, 36.325, 5.650, 6.750, 14.600, 14.750], material: 'M-GRANITE-BLACK' },
-  { id: 'HW-02-W', name: 'Granite vanity top west rear', category: 'furniture', type: 'furniture', box: [34.250, 34.500, 4.050, 5.650, 14.600, 14.750], material: 'M-GRANITE-BLACK' },
-  { id: 'HW-02-E', name: 'Granite vanity top east lip',  category: 'furniture', type: 'furniture', box: [35.900, 36.325, 4.050, 5.650, 14.600, 14.750], material: 'M-GRANITE-BLACK' },
+  { id: 'HW-02', name: 'Granite vanity top',             category: 'furniture', type: 'furniture', box: [34.250, 36.325, 3.000, 6.750, 14.600, 14.750], material: 'M-GRANITE-BLACK' },
   { id: 'HW-03', name: 'Wash basin bowl 1.4×1.6 ft',    category: 'furniture', type: 'furniture', box: [34.500, 35.900, 4.050, 5.650, 14.000, 14.750], material: 'M-SANITARY-WHITE' },
   { id: 'HW-04', name: 'Basin tap',                     category: 'furniture', type: 'furniture', box: [34.300, 34.600, 4.700, 5.000, 14.750, 15.400], material: 'M-CHROME' },
   { id: 'HW-05', name: 'Mirror 2.1×2.5 ft west wall',   category: 'furniture', type: 'furniture', box: [34.250, 34.350, 3.800, 5.900, 16.000, 18.500], material: 'M-MIRROR' },
