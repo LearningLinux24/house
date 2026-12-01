@@ -1,0 +1,1027 @@
+import * as THREE from 'three';
+
+/**
+ * Deterministic seeded PRNG (Mulberry32) for consistent procedural textures across loads.
+ */
+function createRng(seed = 1337) {
+  let a = seed >>> 0;
+  return function next() {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function clampByte(v) {
+  return v < 0 ? 0 : v > 255 ? 255 : v | 0;
+}
+
+/**
+ * Tileable procedural PBR texture factory (albedo map, roughnessMap, bumpMap)
+ * using cached 512px canvases to minimize VRAM & draw setup cost on Firefox / integrated GPUs.
+ */
+export class TextureGenerator {
+  constructor(maxAnisotropy = 4) {
+    this.cache = new Map();
+    this.maxAnisotropy = Math.max(1, Math.min(4, maxAnisotropy));
+    this.supported = typeof document !== 'undefined';
+  }
+
+  _makeCanvas(size = 512) {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d', { willReadFrequently: false });
+    return { canvas, ctx, size };
+  }
+
+  _toTexture(canvas, { isColor = true, clamp = false } = {}) {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+    tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+    tex.anisotropy = this.maxAnisotropy;
+    tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  getTriplet(key) {
+    if (!this.supported) return null;
+    if (this.cache.has(key)) return this.cache.get(key);
+
+    let result = null;
+    switch (key) {
+      case 'vitrifiedTile':
+        result = this._buildTileGrid({
+          seed: 101,
+          cols: 2,
+          baseRGB: [232, 224, 210],
+          variation: 9,
+          groutRGB: [188, 180, 168],
+          groutWidth: 3,
+          veinColor: 'rgba(182, 168, 148, 0.14)',
+          veins: 16,
+          tileRough: 42,
+          groutRough: 225
+        });
+        break;
+      case 'antiskidTile':
+        result = this._buildTileGrid({
+          seed: 202,
+          cols: 4,
+          baseRGB: [192, 184, 170],
+          variation: 11,
+          groutRGB: [148, 141, 130],
+          groutWidth: 4,
+          speckles: 1800,
+          tileRough: 168,
+          groutRough: 238
+        });
+        break;
+      case 'dadoCeramic':
+        result = this._buildTileGrid({
+          seed: 303,
+          cols: 2,
+          rows: 3,
+          offsetAlternate: true,
+          baseRGB: [242, 240, 234],
+          variation: 5,
+          groutRGB: [195, 192, 186],
+          groutWidth: 3,
+          veinColor: 'rgba(205, 198, 186, 0.10)',
+          veins: 8,
+          tileRough: 26,
+          groutRough: 215
+        });
+        break;
+      case 'dadoBorder':
+        result = this._buildDadoBorder();
+        break;
+      case 'terraceTile':
+        result = this._buildTileGrid({
+          seed: 404,
+          cols: 4,
+          baseRGB: [196, 134, 102],
+          variation: 16,
+          groutRGB: [132, 122, 114],
+          groutWidth: 5,
+          speckles: 1400,
+          tileRough: 188,
+          groutRough: 242
+        });
+        break;
+      case 'makranaMarble':
+        result = this._buildMarble({
+          seed: 505,
+          baseRGB: [245, 242, 235],
+          veinRGBs: ['rgba(176, 172, 165, 0.22)', 'rgba(198, 172, 126, 0.16)'],
+          cols: 2,
+          tileRough: 36
+        });
+        break;
+      case 'kotaStone':
+        result = this._buildTileGrid({
+          seed: 606,
+          cols: 2,
+          baseRGB: [130, 138, 122],
+          variation: 13,
+          groutRGB: [98, 102, 92],
+          groutWidth: 4,
+          veinColor: 'rgba(88, 95, 82, 0.12)',
+          veins: 10,
+          speckles: 900,
+          tileRough: 150,
+          groutRough: 235
+        });
+        break;
+      case 'blackGranite':
+        result = this._buildBlackGranite(707);
+        break;
+      case 'stuccoPlaster':
+        result = this._buildPlaster({ seed: 808, baseRGB: [232, 222, 200], grain: 14, rough: 215 });
+        break;
+      case 'interiorPaint':
+        result = this._buildPlaster({ seed: 809, baseRGB: [243, 236, 222], grain: 7, rough: 196 });
+        break;
+      case 'woodTeak':
+        result = this._buildWood({ seed: 901, baseRGB: [148, 94, 48], darkRGB: [96, 54, 24], roughBase: 120 });
+        break;
+      case 'woodWalnut':
+        result = this._buildWood({ seed: 902, baseRGB: [112, 76, 48], darkRGB: [68, 42, 24], roughBase: 105 });
+        break;
+      case 'woodDark':
+        result = this._buildWood({ seed: 903, baseRGB: [88, 56, 32], darkRGB: [48, 28, 14], roughBase: 112 });
+        break;
+      case 'fabricWeave':
+        result = this._buildFabric({ seed: 1001, baseRGB: [224, 214, 194], accentRGB: [198, 186, 164] });
+        break;
+      case 'curtainFabric':
+        result = this._buildFabric({ seed: 1002, baseRGB: [134, 152, 126], accentRGB: [108, 126, 102] });
+        break;
+      case 'jaipuriQuilt':
+        result = this._buildJaipuriQuilt(1003);
+        break;
+      case 'dhurrieRug':
+        result = this._buildDhurrieRug(1004);
+        break;
+      case 'mandirAsan':
+        result = this._buildMandirAsan(1005);
+        break;
+      case 'lushGrass':
+        result = this._buildGrass(1101);
+        break;
+      case 'brushedMetal':
+        result = this._buildBrushedMetal(1201);
+        break;
+      case 'asphaltRoad':
+        result = this._buildAsphalt(1301);
+        break;
+      case 'cobblePaver':
+        result = this._buildCobblePaver(1302);
+        break;
+      case 'carTread':
+        result = this._buildTireTread(1401);
+        break;
+      case 'mirrorSheen':
+        result = this._buildMirrorSheen();
+        break;
+      default:
+        return null;
+    }
+
+    if (result) this.cache.set(key, result);
+    return result;
+  }
+
+  _buildTileGrid({
+    seed,
+    cols = 2,
+    rows = cols,
+    offsetAlternate = false,
+    baseRGB,
+    variation = 8,
+    groutRGB,
+    groutWidth = 3,
+    veinColor = null,
+    veins = 0,
+    speckles = 0,
+    tileRough = 60,
+    groutRough = 225
+  }) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctxA.fillStyle = `rgb(${groutRGB.join(',')})`;
+    ctxA.fillRect(0, 0, size, size);
+
+    ctxR.fillStyle = `rgb(${groutRough},${groutRough},${groutRough})`;
+    ctxR.fillRect(0, 0, size, size);
+
+    ctxB.fillStyle = 'rgb(70,70,70)';
+    ctxB.fillRect(0, 0, size, size);
+
+    const tileW = size / cols;
+    const tileH = size / rows;
+    const halfG = groutWidth / 2;
+
+    for (let r = 0; r < rows; r++) {
+      const shiftX = offsetAlternate && (r % 2 === 1) ? tileW * 0.5 : 0;
+      for (let c = -1; c <= cols; c++) {
+        const x = c * tileW + shiftX + halfG;
+        const y = r * tileH + halfG;
+        const w = tileW - groutWidth;
+        const h = tileH - groutWidth;
+
+        const dv = Math.round((rng() - 0.5) * 2 * variation);
+        const cr = clampByte(baseRGB[0] + dv);
+        const cg = clampByte(baseRGB[1] + dv);
+        const cb = clampByte(baseRGB[2] + dv);
+
+        ctxA.fillStyle = `rgb(${cr},${cg},${cb})`;
+        ctxA.fillRect(x, y, w, h);
+
+        // Soft tile bevel edge in albedo + bump
+        ctxA.strokeStyle = 'rgba(255,255,255,0.20)';
+        ctxA.lineWidth = 1.5;
+        ctxA.strokeRect(x + 1, y + 1, w - 2, h - 2);
+
+        const tr = clampByte(tileRough + (rng() - 0.5) * 14);
+        ctxR.fillStyle = `rgb(${tr},${tr},${tr})`;
+        ctxR.fillRect(x, y, w, h);
+
+        ctxB.fillStyle = 'rgb(205,205,205)';
+        ctxB.fillRect(x, y, w, h);
+        ctxB.strokeStyle = 'rgb(145,145,145)';
+        ctxB.lineWidth = 2;
+        ctxB.strokeRect(x + 1, y + 1, w - 2, h - 2);
+
+        // Veins confined inside tile
+        if (veinColor && veins > 0) {
+          ctxA.save();
+          ctxA.beginPath();
+          ctxA.rect(x, y, w, h);
+          ctxA.clip();
+          ctxA.strokeStyle = veinColor;
+          for (let v = 0; v < veins / (rows * cols) + 2; v++) {
+            ctxA.lineWidth = 1 + rng() * 2.4;
+            ctxA.beginPath();
+            const sx = x + rng() * w;
+            const sy = y + rng() * h;
+            ctxA.moveTo(sx, sy);
+            ctxA.bezierCurveTo(
+              sx + (rng() - 0.5) * w, sy + (rng() - 0.5) * h,
+              sx + (rng() - 0.5) * w, sy + (rng() - 0.5) * h,
+              x + rng() * w, y + rng() * h
+            );
+            ctxA.stroke();
+          }
+          ctxA.restore();
+        }
+      }
+    }
+
+    if (speckles > 0) {
+      for (let i = 0; i < speckles; i++) {
+        const px = rng() * size;
+        const py = rng() * size;
+        const rad = 0.6 + rng() * 1.6;
+        const dark = rng() > 0.45;
+        ctxA.fillStyle = dark ? 'rgba(60,55,48,0.16)' : 'rgba(255,250,242,0.16)';
+        ctxA.fillRect(px, py, rad, rad);
+        ctxB.fillStyle = dark ? 'rgba(130,130,130,0.28)' : 'rgba(235,235,235,0.24)';
+        ctxB.fillRect(px, py, rad, rad);
+      }
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  _buildDadoBorder() {
+    const { canvas: cAlb, ctx, size } = this._makeCanvas(512);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(512);
+
+    ctx.fillStyle = '#e5dccb';
+    ctx.fillRect(0, 0, size, size);
+    ctxR.fillStyle = 'rgb(42,42,42)';
+    ctxR.fillRect(0, 0, size, size);
+
+    // Classic Indian warm terracotta + bronze geometric border bands
+    ctx.fillStyle = '#9c5236';
+    ctx.fillRect(0, 28, size, 28);
+    ctx.fillRect(0, size - 56, size, 28);
+
+    ctx.fillStyle = '#c49a52';
+    ctx.fillRect(0, 62, size, 12);
+    ctx.fillRect(0, size - 74, size, 12);
+
+    const step = 64;
+    for (let x = 0; x < size; x += step) {
+      const cx = x + step * 0.5;
+      const cy = size * 0.5;
+      ctx.fillStyle = '#b76a46';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 110);
+      ctx.lineTo(cx + 26, cy);
+      ctx.lineTo(cx, cy + 110);
+      ctx.lineTo(cx - 26, cy);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#c49a52';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      ctx.fillStyle = '#4e6e68';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: null
+    };
+  }
+
+  _buildMarble({ seed, baseRGB, veinRGBs, cols = 2, tileRough = 35 }) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctxA.fillStyle = `rgb(${baseRGB.join(',')})`;
+    ctxA.fillRect(0, 0, size, size);
+    ctxR.fillStyle = `rgb(${tileRough},${tileRough},${tileRough})`;
+    ctxR.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(200,200,200)';
+    ctxB.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 28; i++) {
+      ctxA.strokeStyle = veinRGBs[i % veinRGBs.length];
+      ctxA.lineWidth = 1.0 + rng() * 3.2;
+      ctxA.beginPath();
+      let x = rng() * size;
+      let y = rng() * size;
+      ctxA.moveTo(x, y);
+      for (let s = 0; s < 4; s++) {
+        x += (rng() - 0.35) * 140;
+        y += (rng() - 0.5) * 120;
+        ctxA.lineTo(x, y);
+      }
+      ctxA.stroke();
+    }
+
+    // Fine Makrana block seams
+    const tile = size / cols;
+    ctxA.strokeStyle = 'rgba(180,174,162,0.45)';
+    ctxA.lineWidth = 2;
+    ctxB.strokeStyle = 'rgb(110,110,110)';
+    ctxB.lineWidth = 2;
+    for (let i = 1; i < cols; i++) {
+      const p = i * tile;
+      ctxA.beginPath(); ctxA.moveTo(p, 0); ctxA.lineTo(p, size); ctxA.stroke();
+      ctxA.beginPath(); ctxA.moveTo(0, p); ctxA.lineTo(size, p); ctxA.stroke();
+      ctxB.beginPath(); ctxB.moveTo(p, 0); ctxB.lineTo(p, size); ctxB.stroke();
+      ctxB.beginPath(); ctxB.moveTo(0, p); ctxB.lineTo(size, p); ctxB.stroke();
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  _buildBlackGranite(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(512);
+
+    ctxA.fillStyle = '#191a1d';
+    ctxA.fillRect(0, 0, size, size);
+    ctxR.fillStyle = 'rgb(34,34,34)';
+    ctxR.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 4200; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const r = 0.6 + rng() * 1.4;
+      const pick = rng();
+      if (pick < 0.14) {
+        ctxA.fillStyle = 'rgba(196, 164, 96, 0.55)'; // Galaxy gold fleck
+        ctxR.fillStyle = 'rgb(12,12,12)';
+      } else if (pick < 0.45) {
+        ctxA.fillStyle = 'rgba(130, 134, 140, 0.35)'; // Silver crystal speck
+        ctxR.fillStyle = 'rgb(20,20,20)';
+      } else {
+        ctxA.fillStyle = 'rgba(42, 44, 48, 0.45)';
+        ctxR.fillStyle = 'rgb(45,45,45)';
+      }
+      ctxA.fillRect(x, y, r, r);
+      ctxR.fillRect(x, y, r, r);
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: null
+    };
+  }
+
+  _buildPlaster({ seed, baseRGB, grain, rough }) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctxA.fillStyle = `rgb(${baseRGB.join(',')})`;
+    ctxA.fillRect(0, 0, size, size);
+    ctxR.fillStyle = `rgb(${rough},${rough},${rough})`;
+    ctxR.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(132,132,132)';
+    ctxB.fillRect(0, 0, size, size);
+
+    // Soft trowel clouding + micro sand texture (tiling safe via wrap draws)
+    for (let i = 0; i < 480; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const rad = 10 + rng() * 28;
+      const dv = Math.round((rng() - 0.5) * grain);
+      ctxA.fillStyle = `rgba(${clampByte(baseRGB[0] + dv)},${clampByte(baseRGB[1] + dv)},${clampByte(baseRGB[2] + dv)},0.14)`;
+      ctxA.beginPath(); ctxA.arc(x, y, rad, 0, Math.PI * 2); ctxA.fill();
+    }
+
+    for (let i = 0; i < 5000; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const shade = rng() > 0.5 ? 168 : 96;
+      ctxB.fillStyle = `rgba(${shade},${shade},${shade},0.35)`;
+      ctxB.fillRect(x, y, 1.5, 1.5);
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  _buildWood({ seed, baseRGB, darkRGB, roughBase = 115 }) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctxA.fillStyle = `rgb(${baseRGB.join(',')})`;
+    ctxA.fillRect(0, 0, size, size);
+    ctxR.fillStyle = `rgb(${roughBase},${roughBase},${roughBase})`;
+    ctxR.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(140,140,140)';
+    ctxB.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 190; i++) {
+      const x = (i / 190) * size + (rng() - 0.5) * 4;
+      const alpha = 0.08 + rng() * 0.24;
+      ctxA.strokeStyle = `rgba(${darkRGB.join(',')},${alpha})`;
+      ctxA.lineWidth = 1 + rng() * 2.5;
+      ctxA.beginPath();
+      ctxA.moveTo(x, 0);
+      const sway = (rng() - 0.5) * 18;
+      ctxA.bezierCurveTo(x + sway, size * 0.33, x - sway, size * 0.66, x, size);
+      ctxA.stroke();
+
+      ctxB.strokeStyle = `rgba(75,75,75,${alpha * 0.8})`;
+      ctxB.lineWidth = 1;
+      ctxB.beginPath();
+      ctxB.moveTo(x, 0);
+      ctxB.lineTo(x + sway * 0.25, size);
+      ctxB.stroke();
+
+      const rv = clampByte(roughBase + (rng() - 0.5) * 35);
+      ctxR.strokeStyle = `rgba(${rv},${rv},${rv},0.35)`;
+      ctxR.beginPath(); ctxR.moveTo(x, 0); ctxR.lineTo(x, size); ctxR.stroke();
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  _buildFabric({ seed, baseRGB, accentRGB }) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(256);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(256);
+
+    ctxA.fillStyle = `rgb(${baseRGB.join(',')})`;
+    ctxA.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(128,128,128)';
+    ctxB.fillRect(0, 0, size, size);
+
+    // Subtle ultra-fine micro-slub cotton weave
+    for (let y = 0; y < size; y += 2) {
+      ctxA.fillStyle = `rgba(${accentRGB.join(',')},${0.04 + rng() * 0.05})`;
+      ctxA.fillRect(0, y, size, 1);
+      ctxB.fillStyle = 'rgba(155,155,155,0.28)';
+      ctxB.fillRect(0, y, size, 1);
+    }
+    for (let x = 0; x < size; x += 2) {
+      ctxA.fillStyle = `rgba(${accentRGB.join(',')},${0.03 + rng() * 0.05})`;
+      ctxA.fillRect(x, 0, 1, size);
+      ctxB.fillStyle = 'rgba(102,102,102,0.24)';
+      ctxB.fillRect(x, 0, 1, size);
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: null,
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  _buildMirrorSheen() {
+    const { canvas, ctx, size } = this._makeCanvas(256);
+    const grad = ctx.createLinearGradient(0, 0, size, size);
+    grad.addColorStop(0.0, '#cfe3ee');
+    grad.addColorStop(0.28, '#e8f4fa');
+    grad.addColorStop(0.36, '#ffffff');
+    grad.addColorStop(0.46, '#c5dae6');
+    grad.addColorStop(0.76, '#dbeaf2');
+    grad.addColorStop(0.84, '#f4fbff');
+    grad.addColorStop(1.0, '#bfd4df');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    return {
+      map: this._toTexture(canvas, { isColor: true, clamp: true }),
+      roughnessMap: null,
+      bumpMap: null
+    };
+  }
+
+  _buildJaipuriQuilt(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx, size } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctx.fillStyle = '#f3ebda';
+    ctx.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(140,140,140)';
+    ctxB.fillRect(0, 0, size, size);
+
+    // Subtle quilted stitch diamonds + delicate Sanganeri block motifs
+    const step = 64;
+    ctx.strokeStyle = 'rgba(182, 164, 140, 0.35)';
+    ctxB.strokeStyle = 'rgb(75,75,75)';
+    ctx.lineWidth = 1.5;
+    ctxB.lineWidth = 2;
+    for (let i = -size; i < size * 2; i += step) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + size, size); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(i + size, 0); ctx.lineTo(i, size); ctx.stroke();
+      ctxB.beginPath(); ctxB.moveTo(i, 0); ctxB.lineTo(i + size, size); ctxB.stroke();
+      ctxB.beginPath(); ctxB.moveTo(i + size, 0); ctxB.lineTo(i, size); ctxB.stroke();
+    }
+
+    for (let y = 32; y < size; y += 64) {
+      for (let x = 32; x < size; x += 64) {
+        ctx.fillStyle = rng() > 0.45 ? 'rgba(176, 86, 54, 0.48)' : 'rgba(54, 108, 102, 0.44)';
+        for (let p = 0; p < 5; p++) {
+          const ang = (p * Math.PI * 2) / 5;
+          ctx.beginPath();
+          ctx.arc(x + Math.cos(ang) * 7, y + Math.sin(ang) * 7, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(202, 146, 52, 0.65)';
+        ctx.beginPath(); ctx.arc(x, y, 2.8, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: null,
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  _buildDhurrieRug(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx, size } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctx.fillStyle = '#dfd1b6';
+    ctx.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(135,135,135)';
+    ctxB.fillRect(0, 0, size, size);
+
+    // Outer terracotta + indigo geometric frame
+    ctx.strokeStyle = '#9b442b';
+    ctx.lineWidth = 26;
+    ctx.strokeRect(20, 20, size - 40, size - 40);
+
+    ctx.strokeStyle = '#294861';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(46, 46, size - 92, size - 92);
+
+    ctx.strokeStyle = '#c89232';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(62, 62, size - 124, size - 124);
+
+    // Central woven medallions
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const cx = 128 + c * 128;
+        const cy = 128 + r * 128;
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#a84f34' : '#2f536e';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 36);
+        ctx.lineTo(cx + 36, cy);
+        ctx.lineTo(cx, cy + 36);
+        ctx.lineTo(cx - 36, cy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // Subtle slub weft lines
+    for (let y = 0; y < size; y += 3) {
+      ctx.fillStyle = `rgba(60,40,25,${0.04 + rng() * 0.05})`;
+      ctx.fillRect(0, y, size, 1);
+      ctxB.fillStyle = y % 6 === 0 ? 'rgba(180,180,180,0.4)' : 'rgba(95,95,95,0.4)';
+      ctxB.fillRect(0, y, size, 1.5);
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true, clamp: true }),
+      roughnessMap: null,
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  _buildMandirAsan(seed) {
+    const { canvas: cAlb, ctx, size } = this._makeCanvas(512);
+    ctx.fillStyle = '#8b1e24';
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.strokeStyle = '#dca942';
+    ctx.lineWidth = 24;
+    ctx.strokeRect(18, 18, size - 36, size - 36);
+
+    ctx.strokeStyle = '#f2cf72';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(42, 42, size - 84, size - 84);
+
+    // Golden lotus motif center
+    const cx = size / 2;
+    const cy = size / 2;
+    for (let p = 0; p < 12; p++) {
+      const a = (p * Math.PI * 2) / 12;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(a);
+      ctx.fillStyle = 'rgba(232, 184, 72, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(0, -68, 16, 44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#e8b848';
+    ctx.beginPath(); ctx.arc(cx, cy, 24, 0, Math.PI * 2); ctx.fill();
+
+    // Fine carpet nap
+    const rng = createRng(seed);
+    for (let i = 0; i < 2000; i++) {
+      ctx.fillStyle = 'rgba(0,0,0,0.08)';
+      ctx.fillRect(rng() * size, rng() * size, 2, 2);
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true, clamp: true }),
+      roughnessMap: null,
+      bumpMap: null
+    };
+  }
+
+  _buildGrass(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctxA.fillStyle = '#3f6a29';
+    ctxA.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(110,110,110)';
+    ctxB.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 6500; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const g = clampByte(95 + rng() * 52);
+      const r = clampByte(45 + rng() * 36);
+      const b = clampByte(25 + rng() * 24);
+      const len = 3 + rng() * 6;
+      ctxA.strokeStyle = `rgba(${r},${g},${b},0.65)`;
+      ctxA.lineWidth = 1.2;
+      ctxA.beginPath();
+      ctxA.moveTo(x, y);
+      ctxA.lineTo(x + (rng() - 0.5) * 4, y - len);
+      ctxA.stroke();
+
+      const bh = clampByte(150 + rng() * 80);
+      ctxB.strokeStyle = `rgb(${bh},${bh},${bh})`;
+      ctxB.beginPath();
+      ctxB.moveTo(x, y);
+      ctxB.lineTo(x + (rng() - 0.5) * 4, y - len);
+      ctxB.stroke();
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: null,
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  _buildBrushedMetal(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(256);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(256);
+
+    ctxA.fillStyle = '#c4c8cc';
+    ctxA.fillRect(0, 0, size, size);
+    ctxR.fillStyle = 'rgb(76,76,76)';
+    ctxR.fillRect(0, 0, size, size);
+
+    for (let y = 0; y < size; y++) {
+      const dv = Math.round((rng() - 0.5) * 26);
+      const lum = clampByte(196 + dv);
+      ctxA.fillStyle = `rgb(${lum},${lum},${clampByte(lum + 3)})`;
+      ctxA.fillRect(0, y, size, 1);
+      const rv = clampByte(72 + dv);
+      ctxR.fillStyle = `rgb(${rv},${rv},${rv})`;
+      ctxR.fillRect(0, y, size, 1);
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: null
+    };
+  }
+
+  _buildAsphalt(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctxA.fillStyle = '#3c3e42';
+    ctxA.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(120,120,120)';
+    ctxB.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 8000; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const lum = clampByte(42 + rng() * 48);
+      ctxA.fillStyle = `rgb(${lum},${lum},${clampByte(lum + 4)})`;
+      ctxA.fillRect(x, y, 1.5, 1.5);
+      const b = clampByte(90 + rng() * 110);
+      ctxB.fillStyle = `rgb(${b},${b},${b})`;
+      ctxB.fillRect(x, y, 1.5, 1.5);
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: null,
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  _buildCobblePaver(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctxA.fillStyle = '#6f6a63';
+    ctxA.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(65,65,65)';
+    ctxB.fillRect(0, 0, size, size);
+
+    const rows = 8;
+    const cols = 4;
+    const w = size / cols;
+    const h = size / rows;
+    const palette = [[182, 132, 108], [164, 158, 148], [192, 166, 134], [148, 142, 132]];
+
+    for (let r = 0; r < rows; r++) {
+      const off = (r % 2) * (w * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const x = c * w + off + 3;
+        const y = r * h + 3;
+        const col = palette[Math.floor(rng() * palette.length)];
+        const dv = Math.round((rng() - 0.5) * 14);
+        ctxA.fillStyle = `rgb(${clampByte(col[0] + dv)},${clampByte(col[1] + dv)},${clampByte(col[2] + dv)})`;
+        ctxA.fillRect(x, y, w - 6, h - 6);
+        ctxB.fillStyle = 'rgb(200,200,200)';
+        ctxB.fillRect(x, y, w - 6, h - 6);
+      }
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: null,
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  _buildTireTread(seed) {
+    const { canvas: cBump, ctx, size } = this._makeCanvas(256);
+    ctx.fillStyle = 'rgb(75,75,75)';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = 'rgb(220,220,220)';
+    for (let y = 0; y < size; y += 24) {
+      ctx.fillRect(22, y + 3, 48, 16);
+      ctx.fillRect(96, y + 6, 64, 14);
+      ctx.fillRect(184, y + 3, 48, 16);
+    }
+    return {
+      map: null,
+      roughnessMap: null,
+      bumpMap: this._toTexture(cBump, { isColor: false })
+    };
+  }
+
+  /**
+   * Procedurally paints an authentic framed Indian wall art canvas (cached by variant).
+   */
+  getArtworkTexture(variant = 0) {
+    if (!this.supported) return null;
+    const key = `artwork_${variant}`;
+    if (this.cache.has(key)) return this.cache.get(key);
+
+    const { canvas, ctx, size } = this._makeCanvas(256);
+    ctx.fillStyle = '#f4ebd9';
+    ctx.fillRect(0, 0, size, size);
+
+    if (variant % 3 === 0) {
+      // Warm Madhubani stylized lotus sun & botanical stems
+      ctx.fillStyle = '#e5a93c';
+      ctx.beginPath(); ctx.arc(128, 86, 42, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#a33827';
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI * 2) / 16;
+        ctx.beginPath();
+        ctx.moveTo(128 + Math.cos(a) * 46, 86 + Math.sin(a) * 46);
+        ctx.lineTo(128 + Math.cos(a) * 60, 86 + Math.sin(a) * 60);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#2d5c4e';
+      ctx.beginPath(); ctx.ellipse(128, 198, 56, 30, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#73311f';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(10, 10, size - 20, size - 20);
+    } else if (variant % 3 === 1) {
+      // Modern Indian warm terracotta archways composition
+      ctx.fillStyle = '#efe4cf';
+      ctx.fillRect(16, 16, size - 32, size - 32);
+      ctx.fillStyle = '#b95835';
+      ctx.beginPath(); ctx.arc(128, 128, 58, Math.PI, 0); ctx.lineTo(186, 226); ctx.lineTo(70, 226); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#df9a3c';
+      ctx.beginPath(); ctx.arc(165, 62, 20, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#335952';
+      ctx.beginPath(); ctx.arc(110, 168, 28, Math.PI, 0); ctx.lineTo(138, 226); ctx.lineTo(82, 226); ctx.closePath(); ctx.fill();
+    } else {
+      // Sacred Peepal / Botanical gold-leaf study on deep teal
+      ctx.fillStyle = '#1f4946';
+      ctx.fillRect(0, 0, size, size);
+      ctx.strokeStyle = '#d9b15f';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(14, 14, size - 28, size - 28);
+      ctx.fillStyle = '#d9b15f';
+      ctx.beginPath(); ctx.ellipse(128, 128, 38, 72, -0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1f4946';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(114, 62); ctx.lineTo(142, 196); ctx.stroke();
+    }
+
+    const tex = this._toTexture(canvas, { isColor: true, clamp: true });
+    this.cache.set(key, tex);
+    return tex;
+  }
+
+  /**
+   * Embossed Indian RTO License Plate texture (e.g. "UP 65 HG 2026" — Varanasi RTO).
+   */
+  getLicensePlateTexture(plateText = 'UP 65 HG 2026') {
+    if (!this.supported) return null;
+    const key = `plate_${plateText}`;
+    if (this.cache.has(key)) return this.cache.get(key);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#f4f6f8';
+    ctx.fillRect(0, 0, 512, 128);
+    // HSRP blue India strip on left
+    ctx.fillStyle = '#184b96';
+    ctx.fillRect(8, 8, 52, 112);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('IND', 34, 96);
+    // Chakra mark
+    ctx.strokeStyle = '#8ec5ff';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(34, 44, 14, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.strokeStyle = '#1d2228';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(4, 4, 504, 120);
+
+    ctx.fillStyle = '#161a1f';
+    ctx.font = 'bold 54px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(plateText, 286, 68);
+
+    const tex = this._toTexture(canvas, { isColor: true, clamp: true });
+    this.cache.set(key, tex);
+    return tex;
+  }
+
+  /**
+   * High-clarity digital instrument & infotainment screen texture for Luxury SUV cockpit.
+   */
+  getCarDashboardTexture(mode = 'cluster') {
+    if (!this.supported) return null;
+    const key = `dash_${mode}`;
+    if (this.cache.has(key)) return this.cache.get(key);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#070b14';
+    ctx.fillRect(0, 0, 512, 256);
+
+    if (mode === 'cluster') {
+      // Left speedo & right tach rings
+      [130, 382].forEach((cx, idx) => {
+        ctx.strokeStyle = '#1b4f8a';
+        ctx.lineWidth = 8;
+        ctx.beginPath(); ctx.arc(cx, 134, 78, Math.PI * 0.75, Math.PI * 2.25); ctx.stroke();
+        ctx.strokeStyle = idx === 0 ? '#38bdf8' : '#f59e0b';
+        ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.arc(cx, 134, 78, Math.PI * 0.75, Math.PI * 1.45); ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 42px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(idx === 0 ? '0' : '0.8', cx, 142);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '18px sans-serif';
+        ctx.fillText(idx === 0 ? 'KM/H' : 'x1000 RPM', cx, 174);
+      });
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('P  •  KASHI NAV', 256, 64);
+    } else {
+      // Infotainment GPS map UI
+      ctx.strokeStyle = '#1f3654';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 512; i += 44) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+      }
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(80, 220); ctx.quadraticCurveTo(220, 150, 310, 42);
+      ctx.stroke();
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath(); ctx.arc(215, 152, 12, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(12, 18, 30, 0.85)';
+      ctx.fillRect(14, 14, 180, 74);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText('24°C • FM 93.5', 26, 44);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '16px sans-serif';
+      ctx.fillText('Varanasi Home', 26, 70);
+    }
+
+    const tex = this._toTexture(canvas, { isColor: true, clamp: true });
+    this.cache.set(key, tex);
+    return tex;
+  }
+}
