@@ -70,8 +70,24 @@ export class VehicleManager {
     this.headlightMeshes = [];
     this.taillightMeshes = [];
 
-    // Associated collision item
+    // Associated collision item & full 4-corner footprint bounds (in scaled units)
     this.carCollider = null;
+    const s = WORLD_SCALE;
+    this.carFootprint = {
+      halfW: 3.00 * s,      // Left/right fenders & mirrors (±3.00s)
+      minLocalZ: -7.15 * s, // Rear bumper & mounted spare wheel (-7.15s)
+      maxLocalZ: 6.90 * s,  // Front bumper & license plate (+6.90s)
+      height: 4.80 * s      // Roof rails height
+    };
+    this.exteriorGroundObstructions = [
+      // D7 black granite exterior steps extending south to Z = +3.0s
+      { id: 'VEH-EXT-ST-D7', box: [27.25 * s, 33.00 * s, -3.00 * s, -0.75 * s, 0.00, 1.50 * s] },
+      // Entrance porch plinth P2/P3 & West entrance steps S1-S3 (walkable on foot, blocked for SUV)
+      { id: 'VEH-EXT-PORCH-STEPS', box: [3.75 * s, 34.25 * s, 0.00, 7.50 * s, 0.00, 1.50 * s] },
+      // Main Gate G1 South & North flanking stone piers
+      { id: 'VEH-EXT-GATE-PIER-S', box: [-1.08 * s, 0.02 * s, -0.94 * s, 0.02 * s, 0.00, 8.50 * s] },
+      { id: 'VEH-EXT-GATE-PIER-N', box: [-1.08 * s, 0.02 * s, 7.48 * s, 8.44 * s, 0.00, 8.50 * s] }
+    ];
   }
 
   ensureAudioContext() {
@@ -1071,12 +1087,46 @@ export class VehicleManager {
     this.rootGroup.add(this.carGroup);
     scene.add(this.rootGroup);
 
-    // Link with interior collider
+    // Link & synchronize oriented 4-corner collider box
     if (this.collision && this.collision.colliders) {
       this.carCollider = this.collision.colliders.find(c => c.id === 'COL-GAR-01');
+      this.syncCarCollider();
     }
 
     return this.rootGroup;
+  }
+
+  syncCarCollider() {
+    if (!this.carCollider) return;
+    const { halfW, minLocalZ, maxLocalZ, height } = this.carFootprint;
+    const cos = Math.cos(this.yaw);
+    const sin = Math.sin(this.yaw);
+    const midLocalZ = (minLocalZ + maxLocalZ) * 0.5;
+    const halfL = (maxLocalZ - minLocalZ) * 0.5;
+
+    const obbCenterX = this.posX + midLocalZ * sin;
+    const obbCenterZ = this.posZ + midLocalZ * cos;
+    const extX = halfW * Math.abs(cos) + halfL * Math.abs(sin);
+    const extZ = halfW * Math.abs(sin) + halfL * Math.abs(cos);
+
+    this.carCollider.obb = {
+      cx: this.posX,
+      cz: this.posZ,
+      halfW,
+      minZ: minLocalZ,
+      maxZ: maxLocalZ,
+      yaw: this.yaw
+    };
+
+    // Update world-aligned broad-phase AABB wrapping all 4 corners accurately
+    this.carCollider.box = [
+      obbCenterX - extX,
+      obbCenterX + extX,
+      -(obbCenterZ + extZ),
+      -(obbCenterZ - extZ),
+      this.posY,
+      this.posY + height
+    ];
   }
 
   toggleHeadlights(ui) {
@@ -1193,19 +1243,10 @@ export class VehicleManager {
       avatar.setStanding();
     }
 
-    // Re-enable static collider updated to car's new parked position
+    // Re-enable oriented 4-corner collider at car's parked pose & yaw
     if (this.carCollider) {
       this.carCollider.disabled = false;
-      const curX = this.posX / s;
-      const curZ = -this.posZ / s; // CAD Y
-      this.carCollider.box = [
-        curX - 2.8,
-        curX + 2.8,
-        curZ - 6.6,
-        curZ + 6.6,
-        this.posY / s,
-        this.posY / s + 4.8
-      ];
+      this.syncCarCollider();
     }
 
     if (ui) {
@@ -1290,70 +1331,63 @@ export class VehicleManager {
       let nextX = this.posX + Math.sin(this.yaw) * this.velocity * dt;
       let nextZ = this.posZ + Math.cos(this.yaw) * this.velocity * dt;
 
-      // ── Collision Constraints ───────────────────────────────────────────────
+      // ── Full 4-Corner Oriented Box (OBB) vs World AABB SAT Collision ───────
       let isGarageDoorOpen = false;
+      let garageDoorColliderId = null;
       if (doorManager && doorManager.doors) {
         const gDoor = doorManager.doors.find(d => d.id === 'G2');
-        if (gDoor && (gDoor.isOpen || (gDoor.currentOffsetY && gDoor.currentOffsetY > 4.5 * s))) {
-          isGarageDoorOpen = true;
-        }
-      }
-
-      // If car is inside garage (Z < 0.2 * s and inside garage bay X bounds):
-      if (this.posZ < 0.2 * s && this.posX >= 36.5 * s && this.posX <= 47.0 * s) {
-        // Lateral garage walls
-        if (nextX < 37.0 * s) nextX = 37.0 * s;
-        if (nextX > 46.5 * s) nextX = 46.5 * s;
-        // Rear garage wall
-        if (nextZ < -11.5 * s) nextZ = -11.5 * s;
-
-        // Front garage door threshold
-        if (!isGarageDoorOpen && nextZ > -0.6 * s) {
-          nextZ = -0.6 * s;
-          this.velocity = 0;
-          if (ui) ui.showToast('🛑 Garage Door is Closed! Press [G] to Open', 1200);
-        }
-      } else {
-        // Outside drive area — Expansive colony road network till world borders!
-        if (nextX < -430.0 * s) nextX = -430.0 * s;
-        if (nextX > +480.0 * s) nextX = +480.0 * s;
-        if (nextZ > 275.0 * s) nextZ = 275.0 * s;
-        if (nextZ < -140.0 * s) nextZ = -140.0 * s;
-
-        // Approaching house plot boundary from outside (house footprint: X in [-1.0s, 51.0s], Z in [-25.0s, 0.5s])
-        const inHouseX = (nextX >= -1.0 * s && nextX <= 51.0 * s);
-        const inHouseZ = (nextZ >= -25.0 * s && nextZ <= 0.5 * s);
-
-        if (inHouseX && inHouseZ) {
-          const isEnteringGarage = (nextX >= 37.0 * s && nextX <= 46.5 * s && nextZ <= 0.2 * s && this.posZ >= 0.0);
-          if (isEnteringGarage) {
-            if (!isGarageDoorOpen) {
-              nextZ = 0.5 * s;
-              this.velocity = 0;
-              if (ui) ui.showToast('🛑 Garage Door is Closed! Press [G] to Open', 1200);
-            }
-          } else {
-            // Push out along nearest exterior boundary so car slides smoothly around house
-            const dFront = Math.abs(nextZ - 0.5 * s);
-            const dRear  = Math.abs(nextZ - (-25.0 * s));
-            const dWest  = Math.abs(nextX - (-1.0 * s));
-            const dEast  = Math.abs(nextX - 51.0 * s);
-            const minD = Math.min(dFront, dRear, dWest, dEast);
-
-            if (minD === dFront) nextZ = 0.5 * s;
-            else if (minD === dRear) nextZ = -25.0 * s;
-            else if (minD === dWest) nextX = -1.0 * s;
-            else nextX = 51.0 * s;
+        if (gDoor) {
+          garageDoorColliderId = gDoor.collider?.id || 'G2-COL';
+          if (gDoor.isOpen && gDoor.currentOffsetY && gDoor.currentOffsetY > 4.5 * s) {
+            isGarageDoorOpen = true;
           }
         }
       }
 
-      // Ground Elevation Sampling
+      const [resolvedX, resolvedZ, hitColliderId] = this._resolveFullCarCollisions(
+        nextX,
+        nextZ,
+        this.yaw,
+        this.posY,
+        isGarageDoorOpen,
+        garageDoorColliderId
+      );
+
+      const pushX = resolvedX - nextX;
+      const pushZ = resolvedZ - nextZ;
+      const pushLen = Math.hypot(pushX, pushZ);
+
+      nextX = resolvedX;
+      nextZ = resolvedZ;
+
+      if (pushLen > 0.0005 * s && Math.abs(this.velocity) > 0.001) {
+        const nx = pushX / pushLen;
+        const nz = pushZ / pushLen;
+        const vx = Math.sin(this.yaw) * this.velocity;
+        const vz = Math.cos(this.yaw) * this.velocity;
+        const vDotN = vx * nx + vz * nz;
+
+        if (vDotN < 0) {
+          const headOnRatio = -vDotN / Math.max(Math.abs(this.velocity), 0.001);
+          if (headOnRatio > 0.62) {
+            this.velocity = 0;
+          } else {
+            // Smooth side-scrape damping along wall without getting stuck
+            this.velocity *= Math.max(0.25, 1.0 - headOnRatio * 0.72);
+          }
+
+          if (hitColliderId && garageDoorColliderId && hitColliderId === garageDoorColliderId && ui) {
+            ui.showToast('🛑 Garage Door is Closed! Press [G] to Open', 1200);
+          }
+        }
+      }
+
+      // Ground Elevation Sampling (garage slab vs sloped apron vs street)
       let groundY = 0.0;
-      if (this.posZ <= 0 && this.posX >= 36.5 * s && this.posX <= 47.0 * s) {
+      if (nextZ <= 0 && nextX >= 36.5 * s && nextX <= 49.25 * s) {
         groundY = 0.25 * s; // Inside garage plinth
-      } else if (this.posZ > 0 && this.posZ <= 3.5 * s && this.posX >= 36.5 * s && this.posX <= 47.0 * s) {
-        groundY = (1.0 - (this.posZ / (3.5 * s))) * 0.25 * s; // Driveway ramp
+      } else if (nextZ > 0 && nextZ <= 3.5 * s && nextX >= 36.5 * s && nextX <= 49.25 * s) {
+        groundY = (1.0 - (nextZ / (3.5 * s))) * 0.25 * s; // Driveway ramp
       } else {
         groundY = 0.0; // Street & colony level
       }
@@ -1431,12 +1465,20 @@ export class VehicleManager {
       return;
     }
 
-    const reach = 8.5 * s;
     const playerPos = player.position;
-    const carCenter = new THREE.Vector3(this.posX, this.posY + 2.0 * s, this.posZ);
-    const distToCar = playerPos.distanceTo(carCenter);
+    const { halfW, minLocalZ, maxLocalZ } = this.carFootprint;
+    const dx = playerPos.x - this.posX;
+    const dz = playerPos.z - this.posZ;
+    const cos = Math.cos(this.yaw);
+    const sin = Math.sin(this.yaw);
+    const lx = dx * cos - dz * sin;
+    const lz = dx * sin + dz * cos;
+    const clampedLX = Math.max(-halfW, Math.min(lx, halfW));
+    const clampedLZ = Math.max(minLocalZ, Math.min(lz, maxLocalZ));
+    const surfaceDist = Math.hypot(lx - clampedLX, lz - clampedLZ);
+    const surfaceReach = 4.6 * s;
 
-    if (distToCar > reach) {
+    if (surfaceDist > surfaceReach) {
       this.targetedCar = null;
       this.isDirectHit = false;
       this.targetedDistance = Infinity;
@@ -1444,27 +1486,34 @@ export class VehicleManager {
       return;
     }
 
+    const maxRayReach = surfaceDist + 9.5 * s;
+
     this.raycaster.setFromCamera({ x: 0, y: 0 }, cameraCtrl.camera);
     const intersects = this.raycaster.intersectObject(this.interactiveHitMesh, false);
 
-    if (intersects.length > 0 && intersects[0].distance <= reach) {
+    if (intersects.length > 0 && intersects[0].distance <= maxRayReach) {
       this.targetedCar = this;
       this.isDirectHit = true;
       this.targetedDistance = intersects[0].distance;
       this.promptLabel = '[E] Enter Car';
     } else {
-      // Look direction fallback if facing car closely
+      // Look direction fallback if close to ANY side or corner of the car
       const camDir = new THREE.Vector3();
       cameraCtrl.camera.getWorldDirection(camDir);
-      const toCar = new THREE.Vector3().subVectors(carCenter, cameraCtrl.camera.position);
+      const nearestWorld = new THREE.Vector3(
+        this.posX + clampedLX * cos + clampedLZ * sin,
+        this.posY + 2.0 * s,
+        this.posZ - clampedLX * sin + clampedLZ * cos
+      );
+      const toCar = new THREE.Vector3().subVectors(nearestWorld, cameraCtrl.camera.position);
       const d = toCar.length();
-      toCar.normalize();
+      if (d > 0.001) toCar.divideScalar(d);
       const dot = camDir.dot(toCar);
 
-      if (dot > 0.85 && d <= 7.0 * s) {
+      if ((dot > 0.72 || surfaceDist <= 2.4 * s) && surfaceDist <= surfaceReach) {
         this.targetedCar = this;
         this.isDirectHit = false;
-        this.targetedDistance = d;
+        this.targetedDistance = surfaceDist;
         this.promptLabel = '[E] Enter Car';
       } else {
         this.targetedCar = null;
@@ -1473,6 +1522,130 @@ export class VehicleManager {
         this.promptLabel = null;
       }
     }
+  }
+
+  /**
+   * Resolves full 4-corner & perimeter OBB collisions against all solid colliders
+   * (walls, closed doors/gates, garage tool chest, entrance steps & piers) using
+   * 3-pass 2D Separating Axis Theorem (SAT).
+   */
+  _resolveFullCarCollisions(candX, candZ, yaw, groundY, isGarageDoorOpen, garageDoorColliderId) {
+    const s = WORLD_SCALE;
+    const { halfW, minLocalZ, maxLocalZ, height } = this.carFootprint;
+    const midLocalZ = (minLocalZ + maxLocalZ) * 0.5;
+    const halfL = (maxLocalZ - minLocalZ) * 0.5;
+
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    // Orthonormal local axes in world XZ: Right = (cosY, -sinY), Forward = (sinY, cosY)
+    const rx = cosY;
+    const rz = -sinY;
+    const fx = sinY;
+    const fz = cosY;
+
+    let curX = candX;
+    let curZ = candZ;
+    let primaryHitId = null;
+
+    const carMinElev = groundY + 0.52 * s;
+    const carMaxElev = groundY + height;
+    const obstacles = this.collision?.colliders || [];
+
+    const resolveAgainstBox = (item) => {
+      if (!item || item === this.carCollider) return;
+
+      // Enforce garage door physical barrier until overhead gate is mostly clear (> 4.5s open)
+      const isClosedGarageGate = garageDoorColliderId && item.id === garageDoorColliderId && !isGarageDoorOpen;
+      if (item.disabled && !isClosedGarageGate) return;
+
+      const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
+      if (zmax <= carMinElev || zmin >= carMaxElev) return;
+
+      const boxCX = (xmin + xmax) * 0.5;
+      const boxCZ = -(ymin + ymax) * 0.5;
+      const ex = (xmax - xmin) * 0.5;
+      const ez = (ymax - ymin) * 0.5;
+
+      const obbCX = curX + midLocalZ * fx;
+      const obbCZ = curZ + midLocalZ * fz;
+      const dx = obbCX - boxCX;
+      const dz = obbCZ - boxCZ;
+
+      // 4 SAT candidate axes: World X, World Z, Car Right, Car Forward
+      let minOverlap = Infinity;
+      let bestAx = 0;
+      let bestAz = 0;
+
+      // Axis 1: World X (1, 0)
+      const rCarX = halfW * Math.abs(rx) + halfL * Math.abs(fx);
+      const ovX = rCarX + ex - Math.abs(dx);
+      if (ovX <= 0) return;
+      if (ovX < minOverlap) {
+        minOverlap = ovX;
+        bestAx = dx >= 0 ? 1 : -1;
+        bestAz = 0;
+      }
+
+      // Axis 2: World Z (0, 1)
+      const rCarZ = halfW * Math.abs(rz) + halfL * Math.abs(fz);
+      const ovZ = rCarZ + ez - Math.abs(dz);
+      if (ovZ <= 0) return;
+      if (ovZ < minOverlap) {
+        minOverlap = ovZ;
+        bestAx = 0;
+        bestAz = dz >= 0 ? 1 : -1;
+      }
+
+      // Axis 3: Car Right (rx, rz)
+      const dR = dx * rx + dz * rz;
+      const rBoxR = ex * Math.abs(rx) + ez * Math.abs(rz);
+      const ovR = halfW + rBoxR - Math.abs(dR);
+      if (ovR <= 0) return;
+      if (ovR < minOverlap) {
+        minOverlap = ovR;
+        const sign = dR >= 0 ? 1 : -1;
+        bestAx = sign * rx;
+        bestAz = sign * rz;
+      }
+
+      // Axis 4: Car Forward (fx, fz)
+      const dF = dx * fx + dz * fz;
+      const rBoxF = ex * Math.abs(fx) + ez * Math.abs(fz);
+      const ovF = halfL + rBoxF - Math.abs(dF);
+      if (ovF <= 0) return;
+      if (ovF < minOverlap) {
+        minOverlap = ovF;
+        const sign = dF >= 0 ? 1 : -1;
+        bestAx = sign * fx;
+        bestAz = sign * fz;
+      }
+
+      curX += bestAx * minOverlap;
+      curZ += bestAz * minOverlap;
+      if (!primaryHitId) primaryHitId = item.id || 'wall';
+    };
+
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < obstacles.length; i++) {
+        resolveAgainstBox(obstacles[i]);
+      }
+      for (let j = 0; j < this.exteriorGroundObstructions.length; j++) {
+        resolveAgainstBox(this.exteriorGroundObstructions[j]);
+      }
+    }
+
+    // Enforce outer drive world boundary using all 4 rotated corners
+    const extX = halfW * Math.abs(cosY) + halfL * Math.abs(sinY);
+    const extZ = halfW * Math.abs(sinY) + halfL * Math.abs(cosY);
+    const obbCX = curX + midLocalZ * fx;
+    const obbCZ = curZ + midLocalZ * fz;
+
+    if (obbCX - extX < -430.0 * s) curX += (-430.0 * s) - (obbCX - extX);
+    if (obbCX + extX > +480.0 * s) curX -= (obbCX + extX) - (+480.0 * s);
+    if (obbCZ + extZ > 275.0 * s) curZ -= (obbCZ + extZ) - (275.0 * s);
+    if (obbCZ - extZ < -140.0 * s) curZ += (-140.0 * s) - (obbCZ - extZ);
+
+    return [curX, curZ, primaryHitId];
   }
 
   setFloorFilter(filter) {

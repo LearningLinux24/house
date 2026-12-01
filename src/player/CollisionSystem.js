@@ -17,6 +17,60 @@ export class CollisionSystem {
     this.scale = scale;
   }
 
+  _isInsideObbXZ(px, pz, obb) {
+    const cos = Math.cos(obb.yaw);
+    const sin = Math.sin(obb.yaw);
+    const dx = px - obb.cx;
+    const dz = pz - obb.cz;
+    const lx = dx * cos - dz * sin;
+    const lz = dx * sin + dz * cos;
+    return lx >= -obb.halfW && lx <= obb.halfW && lz >= obb.minZ && lz <= obb.maxZ;
+  }
+
+  _resolveCircleAgainstObb(px, pz, radius, obb) {
+    const cos = Math.cos(obb.yaw);
+    const sin = Math.sin(obb.yaw);
+    const dx = px - obb.cx;
+    const dz = pz - obb.cz;
+    const lx = dx * cos - dz * sin;
+    const lz = dx * sin + dz * cos;
+
+    const clampedX = Math.max(-obb.halfW, Math.min(lx, obb.halfW));
+    const clampedZ = Math.max(obb.minZ, Math.min(lz, obb.maxZ));
+
+    const dlx = lx - clampedX;
+    const dlz = lz - clampedZ;
+    const distSq = dlx * dlx + dlz * dlz;
+
+    let outLX = lx;
+    let outLZ = lz;
+
+    if (distSq < radius * radius && distSq > 0.000001) {
+      const dist = Math.sqrt(distSq);
+      const overlap = radius - dist;
+      outLX += (dlx / dist) * overlap;
+      outLZ += (dlz / dist) * overlap;
+    } else if (distSq <= 0.000001) {
+      const dLeft = lx - (-obb.halfW);
+      const dRight = obb.halfW - lx;
+      const dRear = lz - obb.minZ;
+      const dFront = obb.maxZ - lz;
+      const minEdge = Math.min(dLeft, dRight, dRear, dFront);
+
+      if (minEdge === dLeft) outLX = -obb.halfW - radius;
+      else if (minEdge === dRight) outLX = obb.halfW + radius;
+      else if (minEdge === dRear) outLZ = obb.minZ - radius;
+      else outLZ = obb.maxZ + radius;
+    } else {
+      return [px, pz];
+    }
+
+    return [
+      obb.cx + outLX * cos + outLZ * sin,
+      obb.cz - outLX * sin + outLZ * cos
+    ];
+  }
+
   /**
    * Samples exact floor surface elevation in feet at Three.js coordinates (x, z).
    * @param {number} x - Three.js X (= spec X)
@@ -146,7 +200,11 @@ export class CollisionSystem {
         const bMinZ = -ymax;
         const bMaxZ = -ymin;
 
-        if (x >= bMinX && x <= bMaxX && z >= bMinZ && z <= bMaxZ) {
+        const insideXZ = item.obb
+          ? this._isInsideObbXZ(x, z, item.obb)
+          : (x >= bMinX && x <= bMaxX && z >= bMinZ && z <= bMaxZ);
+
+        if (insideXZ) {
           const surfElev = zmax;
           // Player can stand on this surface if jumping toward it or already on it
           if (currentElev >= surfElev - 1.8 * s && currentElev <= surfElev + 4.5 * s) {
@@ -188,6 +246,11 @@ export class CollisionSystem {
 
       // Skip boxes that don't vertically intersect the player torso
       if (zmax <= playerElev + 0.25 * s || zmin >= playerElev + 5.0 * s) {
+        continue;
+      }
+
+      if (item.obb) {
+        [resolvedX, resolvedZ] = this._resolveCircleAgainstObb(resolvedX, resolvedZ, radius, item.obb);
         continue;
       }
 

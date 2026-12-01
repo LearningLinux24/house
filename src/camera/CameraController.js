@@ -228,6 +228,33 @@ export class CameraController {
     for (const item of collisionSystem.colliders) {
       if (item.disabled) continue;
       const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
+
+      if (item.obb) {
+        const { cx, cz, halfW, minZ, maxZ, yaw } = item.obb;
+        const cos = Math.cos(yaw);
+        const sin = Math.sin(yaw);
+        const dx = origin.x - cx;
+        const dz = origin.z - cz;
+        this._ray.origin.set(dx * cos - dz * sin, origin.y, dx * sin + dz * cos);
+        this._ray.direction.set(
+          direction.x * cos - direction.z * sin,
+          direction.y,
+          direction.x * sin + direction.z * cos
+        ).normalize();
+        this._box3.min.set(-halfW, zmin, minZ);
+        this._box3.max.set(halfW, zmax, maxZ);
+
+        if (this._ray.intersectBox(this._box3, this._hit)) {
+          const d = this._ray.origin.distanceTo(this._hit);
+          if (d < best) {
+            best = Math.max(BOOM_MIN_CLEARANCE, d - BOOM_MIN_CLEARANCE);
+          }
+        }
+        this._ray.origin.copy(origin);
+        this._ray.direction.copy(direction).normalize();
+        continue;
+      }
+
       this._box3.min.set(xmin, zmin, -ymax);
       this._box3.max.set(xmax, zmax, -ymin);
 
