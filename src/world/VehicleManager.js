@@ -1338,7 +1338,7 @@ export class VehicleManager {
         const gDoor = doorManager.doors.find(d => d.id === 'G2');
         if (gDoor) {
           garageDoorColliderId = gDoor.collider?.id || 'G2-COL';
-          if (gDoor.isOpen && gDoor.currentOffsetY && gDoor.currentOffsetY > 4.5 * s) {
+          if (gDoor.isOpen && gDoor.currentOffsetY && gDoor.currentOffsetY > 5.10 * s) {
             isGarageDoorOpen = true;
           }
         }

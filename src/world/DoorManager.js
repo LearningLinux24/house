@@ -492,6 +492,57 @@ export class DoorManager {
     return this.rootGroup;
   }
 
+  /**
+   * Evaluates 3D path (Z, Y) along the sectional overhead garage door guide track
+   * parameterized by arc distance u >= 0 measured up from sill (zmin).
+   */
+  _sampleGarageTrack(u, cfg) {
+    const { zminY, cz, curveStartY, curveR, vertLen, curveLen, trackY } = cfg;
+    if (u <= vertLen) {
+      return { y: zminY + u, z: cz };
+    }
+    if (u <= vertLen + curveLen) {
+      const theta = (u - vertLen) / curveR; // 0 -> PI/2
+      return {
+        y: curveStartY + curveR * Math.sin(theta),
+        z: (cz - curveR) + curveR * Math.cos(theta)
+      };
+    }
+    const horizDist = u - (vertLen + curveLen);
+    return {
+      y: trackY,
+      z: (cz - curveR) - horizDist
+    };
+  }
+
+  _updateGarageDoorPanels(door) {
+    if (!door.garageTrackCfg || !door.garagePanels) return;
+    const cfg = door.garageTrackCfg;
+    const uOffset = door.currentOffsetY;
+
+    door.garagePanels.forEach(p => {
+      const bot = this._sampleGarageTrack(p.baseBotU + uOffset, cfg);
+      const top = this._sampleGarageTrack(p.baseTopU + uOffset, cfg);
+      const dy = top.y - bot.y;
+      const dz = top.z - bot.z;
+
+      p.mesh.position.set(0, (bot.y + top.y) * 0.5, (bot.z + top.z) * 0.5);
+      p.mesh.rotation.x = Math.atan2(dz, dy);
+    });
+
+    // Spin overhead torsion shaft proportional to linear door travel
+    if (door.garageBarrel) {
+      door.garageBarrel.rotation.x = -uOffset / cfg.barrelRadius;
+    }
+
+    // Slide center opener trolley carriage along ceiling rail behind doorway
+    if (door.garageTrolley) {
+      const topLead = this._sampleGarageTrack(cfg.totalHeight + uOffset, cfg);
+      const railZ = Math.min(cfg.trolleyStartZ, topLead.z - 0.15 * cfg.s);
+      door.garageTrolley.position.set(0, cfg.openerRailY, railZ);
+    }
+  }
+
   buildOverheadGarageDoor(spec, s) {
     const [xmin, xmax, ymin, ymax, zmin, zmax] = spec.box;
     const width = (xmax - xmin) * s;
@@ -500,7 +551,18 @@ export class DoorManager {
     const cx = ((xmin + xmax) / 2) * s;
     const baseY = ((zmin + zmax) / 2) * s;
     const cz = -((ymin + ymax) / 2) * s;
-    const openOffsetY = (spec.openHeight || 7.60) * s;
+    const openOffsetY = 8.05 * s; // Articulated travel sliding panels completely into ceiling tracks
+
+    const curveR = 0.85 * s;
+    const zminY = zmin * s;
+    const curveStartY = 6.95 * s;
+    const vertLen = Math.max(0.1 * s, curveStartY - zminY);
+    const curveLen = (Math.PI / 2) * curveR;
+    const trackY = curveStartY + curveR; // 7.80s horizontal track height (< 8.00s GB header!)
+    const ceilingSlabY = 11.50 * s;
+    const openerRailY = 8.20 * s;
+    const barrelRadius = 0.09 * s;
+    const trolleyStartZ = cz - 0.55 * s;
 
     const msMat = this.materials.get('M-GATE-MS'); // Architectural dark charcoal steel
     const frameMat = this.materials.get('M-ALU-FRAME');
@@ -508,115 +570,145 @@ export class DoorManager {
     const glassMat = this.materials.get('M-GLASS');
     const edgeMat = this.materials.getEdgeMaterial();
 
-    // 1. Static Door Assembly (Vertical C-tracks, Wall Mounts, Ceiling Runners, Torsion Drum & Motor)
+    // 1. Static Door Assembly (Vertical C-tracks, Curved Elbows, Ceiling Rails, Torsion Shaft & Opener Motor)
     const staticGroup = new THREE.Group();
     staticGroup.name = `GarageStaticFrame_${spec.id}`;
 
     const trackWidth = 0.14 * s;
     const trackDepth = 0.18 * s;
-    const trackHeight = height + 0.35 * s;
-    const trackY = baseY + 0.175 * s;
+    const vertTrackH = curveStartY - zminY;
 
-    // Left and right vertical C-channel guide tracks on jambs
     const leftTrackX = xmin * s + trackWidth / 2;
     const rightTrackX = xmax * s - trackWidth / 2;
+    const horizStartZ = cz - curveR;
+    const horizTrackLen = 8.55 * s;
+    const horizEndZ = horizStartZ - horizTrackLen;
 
     [leftTrackX, rightTrackX].forEach((tx, idx) => {
-      const trackGeo = new THREE.BoxGeometry(trackWidth, trackHeight, trackDepth);
+      // Vertical jamb C-track (up to bend start)
+      const trackGeo = new THREE.BoxGeometry(trackWidth, vertTrackH, trackDepth);
       const trackMesh = new THREE.Mesh(trackGeo, frameMat);
-      trackMesh.position.set(tx, trackY, cz);
+      trackMesh.position.set(tx, zminY + vertTrackH / 2, cz);
       trackMesh.castShadow = true;
       trackMesh.receiveShadow = true;
       staticGroup.add(trackMesh);
 
-      const trackEdge = new THREE.LineSegments(new THREE.EdgesGeometry(trackGeo), edgeMat);
-      trackMesh.add(trackEdge);
-
-      // Heavy wall anchor brackets (3 per side)
+      // Wall anchor brackets
       for (let b = 0; b < 3; b++) {
-        const by = zmin * s + 0.8 * s + b * (height * 0.4);
-        const bGeo = new THREE.BoxGeometry(trackWidth * 1.4, 0.08 * s, 0.08 * s);
-        const bMesh = new THREE.Mesh(bGeo, msMat);
-        const bOffset = idx === 0 ? -trackWidth * 0.2 : trackWidth * 0.2;
-        bMesh.position.set(tx + bOffset, by, cz);
+        const by = zminY + 0.8 * s + b * (height * 0.36);
+        const bMesh = new THREE.Mesh(new THREE.BoxGeometry(trackWidth * 1.4, 0.08 * s, 0.08 * s), msMat);
+        bMesh.position.set(tx + (idx === 0 ? -trackWidth * 0.2 : trackWidth * 0.2), by, cz);
         staticGroup.add(bMesh);
       }
-    });
 
-    // Horizontal ceiling guide rails extending into the garage (along -Z in Three.js)
-    const ceilingTrackLen = 8.5 * s;
-    const ceilingTrackY = zmax * s + 0.08 * s;
-    const ceilingTrackZ = cz - ceilingTrackLen / 2;
-    [leftTrackX, rightTrackX].forEach(tx => {
-      const ceilGeo = new THREE.BoxGeometry(trackWidth * 0.7, 0.08 * s, ceilingTrackLen);
-      const ceilMesh = new THREE.Mesh(ceilGeo, frameMat);
-      ceilMesh.position.set(tx, ceilingTrackY, ceilingTrackZ);
+      // Segmented quarter-circle curved elbow guide track connecting vertical -> horizontal
+      const arcSegs = 8;
+      const segLen = (curveLen / arcSegs) * 1.08;
+      for (let a = 0; a < arcSegs; a++) {
+        const th = ((a + 0.5) / arcSegs) * (Math.PI / 2);
+        const arcSeg = new THREE.Mesh(new THREE.BoxGeometry(trackWidth * 0.78, segLen, 0.11 * s), frameMat);
+        arcSeg.position.set(tx, curveStartY + curveR * Math.sin(th), horizStartZ + curveR * Math.cos(th));
+        arcSeg.rotation.x = -th;
+        staticGroup.add(arcSeg);
+      }
+
+      // Horizontal ceiling guide rail inside garage (Y = 7.88s, clear below GB header & ceiling lights)
+      const ceilMesh = new THREE.Mesh(new THREE.BoxGeometry(trackWidth * 0.78, 0.10 * s, horizTrackLen), frameMat);
+      ceilMesh.position.set(tx, trackY + 0.07 * s, horizStartZ - horizTrackLen / 2);
       ceilMesh.castShadow = true;
       staticGroup.add(ceilMesh);
 
-      const ceilEdge = new THREE.LineSegments(new THREE.EdgesGeometry(ceilGeo), edgeMat);
-      ceilMesh.add(ceilEdge);
+      // Vertical slotted-angle ceiling hanger drop struts anchoring rear tracks to 11.5 ft slab
+      const hangerH = ceilingSlabY - (trackY + 0.12 * s);
+      const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.08 * s, hangerH, 0.08 * s), steelMat);
+      hanger.position.set(tx, trackY + 0.12 * s + hangerH / 2, horizEndZ + 0.45 * s);
+      staticGroup.add(hanger);
     });
 
-    // Top Header Torsion Shaft & Spring Barrel
-    const barrelRadius = 0.08 * s;
-    const barrelLen = width + 0.15 * s;
-    const barrelY = zmax * s + 0.18 * s;
-    const barrelGeo = new THREE.CylinderGeometry(barrelRadius, barrelRadius, barrelLen, 16);
+    // Top Header Torsion Shaft, Cable Drums & Spring Coils (positioned cleanly inside garage behind GB wall at Z = -0.22s)
+    const barrelY = 8.32 * s;
+    const barrelZ = -0.22 * s;
+    const barrelLen = width + 0.12 * s;
+    const barrelGeo = new THREE.CylinderGeometry(barrelRadius, barrelRadius, barrelLen, 14);
+    barrelGeo.rotateZ(Math.PI / 2);
     const barrelMesh = new THREE.Mesh(barrelGeo, steelMat);
-    barrelMesh.rotation.z = Math.PI / 2;
-    barrelMesh.position.set(cx, barrelY, cz - 0.06 * s);
+    barrelMesh.position.set(cx, barrelY, barrelZ);
     barrelMesh.castShadow = true;
     staticGroup.add(barrelMesh);
 
-    // Motorized Opener Unit mounted at header center
-    const motorGeo = new THREE.BoxGeometry(1.2 * s, 0.35 * s, 0.5 * s);
-    const motorMesh = new THREE.Mesh(motorGeo, msMat);
-    motorMesh.position.set(cx, barrelY, cz - 0.32 * s);
-    motorMesh.castShadow = true;
-    staticGroup.add(motorMesh);
-    const motorEdge = new THREE.LineSegments(new THREE.EdgesGeometry(motorGeo), edgeMat);
-    motorMesh.add(motorEdge);
+    // Side cable drums & twin black wound torsion springs on the shaft
+    [leftTrackX + 0.18 * s, rightTrackX - 0.18 * s].forEach(dx => {
+      const drumGeo = new THREE.CylinderGeometry(0.20 * s, 0.20 * s, 0.26 * s, 14);
+      drumGeo.rotateZ(Math.PI / 2);
+      const drum = new THREE.Mesh(drumGeo, msMat);
+      drum.position.set(dx, barrelY, barrelZ);
+      staticGroup.add(drum);
+    });
+    [-1.4 * s, 1.4 * s].forEach(sx => {
+      const springGeo = new THREE.CylinderGeometry(0.14 * s, 0.14 * s, 1.35 * s, 12);
+      springGeo.rotateZ(Math.PI / 2);
+      const spring = new THREE.Mesh(springGeo, msMat);
+      spring.position.set(cx + sx, barrelY, barrelZ);
+      staticGroup.add(spring);
+    });
 
-    // 2. Vertically Moving Sectional Door Panels Group
+    // Central Ceiling T-Rail Opener Beam & Rear Motorized Drive Unit (Z = -0.30s to -9.30s)
+    const railLen = 9.0 * s;
+    const railEndZ = -9.30 * s;
+    const openerRail = new THREE.Mesh(new THREE.BoxGeometry(0.16 * s, 0.10 * s, railLen), steelMat);
+    openerRail.position.set(cx, openerRailY, -0.30 * s - railLen / 2);
+    staticGroup.add(openerRail);
+
+    const motorHead = new THREE.Mesh(new THREE.BoxGeometry(1.15 * s, 0.42 * s, 1.35 * s), msMat);
+    motorHead.position.set(cx, openerRailY + 0.24 * s, railEndZ);
+    motorHead.castShadow = true;
+    staticGroup.add(motorHead);
+    const motorDropH = ceilingSlabY - (openerRailY + 0.45 * s);
+    [-0.45 * s, 0.45 * s].forEach(mx => {
+      const mStrut = new THREE.Mesh(new THREE.BoxGeometry(0.07 * s, motorDropH, 0.07 * s), steelMat);
+      mStrut.position.set(cx + mx, openerRailY + 0.45 * s + motorDropH / 2, railEndZ);
+      staticGroup.add(mStrut);
+    });
+
+    // 2. Articulated Moving Sectional Door Group (centered at X = cx, Y = 0, Z = 0 for clean curve tracking)
     const movingGroup = new THREE.Group();
     movingGroup.name = `GarageMovingPanels_${spec.id}`;
-    movingGroup.position.set(cx, baseY, cz);
+    movingGroup.position.set(cx, 0, 0);
 
-    // Light-tight recessed neoprene gap backing so outside light never sparkles through panel seams
-    const gapSealGeo = new THREE.BoxGeometry(width - 0.24 * s, height * 0.995, thickness * 0.38);
-    const gapSeal = new THREE.Mesh(gapSealGeo, msMat);
-    gapSeal.castShadow = false;
-    gapSeal.receiveShadow = true;
-    movingGroup.add(gapSeal);
+    // Animated sliding trolley carriage along center T-rail
+    const trolleyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.28 * s, 0.24 * s, 0.42 * s), msMat);
+    trolleyMesh.position.set(0, openerRailY, trolleyStartZ);
+    movingGroup.add(trolleyMesh);
 
     const numPanels = 5;
-    const panelSpacing = 0.015 * s; // subtle joint groove between articulated panels
-    const panelHeight = (height - (numPanels - 1) * panelSpacing) / numPanels;
-    const panelWidth = width - 0.22 * s; // snug clearance between guide tracks
+    const panelSpacing = 0.014 * s; // joint hinge reveal between panels
+    const panelPitch = (height + panelSpacing) / numPanels;
+    const panelHeight = panelPitch - panelSpacing;
+    const panelWidth = width - 0.22 * s;
+    const garagePanels = [];
 
-    // Construct each horizontal articulating panel
     for (let i = 0; i < numPanels; i++) {
-      const py = -height / 2 + i * (panelHeight + panelSpacing) + panelHeight / 2;
+      const baseBotU = i * panelPitch;
+      const baseTopU = baseBotU + panelHeight;
 
-      // Base panel slab
-      const pGeo = new THREE.BoxGeometry(panelWidth, panelHeight, thickness);
-      const pMesh = new THREE.Mesh(pGeo, msMat);
-      pMesh.position.set(0, py, 0);
+      const pMesh = new THREE.Mesh(new THREE.BoxGeometry(panelWidth, panelHeight, thickness), msMat);
       pMesh.castShadow = true;
       pMesh.receiveShadow = true;
       movingGroup.add(pMesh);
+      garagePanels.push({ mesh: pMesh, baseBotU, baseTopU });
 
       // Contemporary horizontal embossed grooves (2 per panel)
       [-panelHeight * 0.22, panelHeight * 0.22].forEach(grooveY => {
-        const grooveGeo = new THREE.BoxGeometry(panelWidth * 0.96, 0.03 * s, thickness * 1.05);
-        const grooveMesh = new THREE.Mesh(grooveGeo, frameMat);
+        const grooveMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(panelWidth * 0.96, 0.03 * s, thickness * 1.05),
+          frameMat
+        );
         grooveMesh.position.set(0, grooveY, 0);
         grooveMesh.castShadow = true;
         pMesh.add(grooveMesh);
       });
 
-      // Panel 3 (4th panel from bottom - eye level): 4 architectural frosted window lites
+      // Panel 3 (eye level): 4 architectural frosted window lites
       if (i === 3) {
         const numWindows = 4;
         const winW = (panelWidth / numWindows) * 0.65;
@@ -625,46 +717,44 @@ export class DoorManager {
 
         for (let w = 0; w < numWindows; w++) {
           const wx = -panelWidth / 2 + (w + 0.5) * winSpacing;
-
-          // Glass insert
-          const winGeo = new THREE.BoxGeometry(winW, winH, thickness * 0.4);
-          const winMesh = new THREE.Mesh(winGeo, glassMat);
+          const winMesh = new THREE.Mesh(new THREE.BoxGeometry(winW, winH, thickness * 0.4), glassMat);
           winMesh.position.set(wx, 0, 0);
-          winMesh.castShadow = false;
           winMesh.receiveShadow = true;
           pMesh.add(winMesh);
 
-          // Aluminum window bezel
-          const frameGeo = new THREE.BoxGeometry(winW + 0.05 * s, winH + 0.05 * s, thickness * 1.08);
-          const frameMesh = new THREE.LineSegments(new THREE.EdgesGeometry(frameGeo), edgeMat);
+          const frameMesh = new THREE.LineSegments(
+            new THREE.EdgesGeometry(new THREE.BoxGeometry(winW + 0.05 * s, winH + 0.05 * s, thickness * 1.08)),
+            edgeMat
+          );
           frameMesh.position.set(wx, 0, 0);
           pMesh.add(frameMesh);
         }
       }
 
-      // Bottom panel (i = 0): Heavy-duty rubber weather seal extrusion at ground contact
+      // Bottom panel (i = 0): Heavy-duty rubber floor seal
       if (i === 0) {
-        const sealGeo = new THREE.BoxGeometry(panelWidth * 1.01, 0.10 * s, thickness * 1.2);
-        const sealMesh = new THREE.Mesh(sealGeo, msMat);
-        sealMesh.position.set(0, -panelHeight / 2 - 0.03 * s, 0);
+        const sealMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(panelWidth * 1.01, 0.09 * s, thickness * 1.22),
+          msMat
+        );
+        sealMesh.position.set(0, -panelHeight / 2 - 0.025 * s, 0);
         pMesh.add(sealMesh);
       }
 
-      // Panel 1 (second from bottom): Sleek flush lift handle
+      // Panel 1: Sleek flush stainless lift handle
       if (i === 1) {
         [-1, 1].forEach(side => {
-          const handleGeo = new THREE.BoxGeometry(0.70 * s, 0.12 * s, 0.03 * s);
-          const handleMesh = new THREE.Mesh(handleGeo, steelMat);
+          const handleMesh = new THREE.Mesh(new THREE.BoxGeometry(0.70 * s, 0.12 * s, 0.03 * s), steelMat);
           handleMesh.position.set(0, 0, (thickness / 2 + 0.015 * s) * side);
           pMesh.add(handleMesh);
         });
       }
 
-      // Panel side roller hinges connecting to vertical tracks
+      // Side guide rollers riding inside C-tracks
       [-panelWidth / 2, panelWidth / 2].forEach(hx => {
-        const rollerGeo = new THREE.CylinderGeometry(0.03 * s, 0.03 * s, 0.08 * s, 8);
+        const rollerGeo = new THREE.CylinderGeometry(0.035 * s, 0.035 * s, 0.12 * s, 8);
+        rollerGeo.rotateZ(Math.PI / 2);
         const rollerMesh = new THREE.Mesh(rollerGeo, steelMat);
-        rollerMesh.rotation.z = Math.PI / 2;
         rollerMesh.position.set(hx, 0, 0);
         pMesh.add(rollerMesh);
       });
@@ -673,7 +763,7 @@ export class DoorManager {
     this.rootGroup.add(staticGroup);
     this.rootGroup.add(movingGroup);
 
-    // Dynamic collision barrier with portal wall thickness
+    // Dynamic collision barrier across doorway opening while closed
     const midY = (ymin + ymax) / 2;
     const halfDepth = Math.max((ymax - ymin) / 2, 0.35);
     const colliderItem = {
@@ -685,6 +775,21 @@ export class DoorManager {
       this.collision.colliders.push(colliderItem);
     }
 
+    const garageTrackCfg = {
+      s,
+      zminY,
+      cz,
+      curveStartY,
+      curveR,
+      vertLen,
+      curveLen,
+      trackY,
+      totalHeight: height,
+      barrelRadius,
+      openerRailY,
+      trolleyStartZ
+    };
+
     const doorObj = {
       spec: spec,
       id: spec.id,
@@ -695,6 +800,10 @@ export class DoorManager {
       movingGroup: movingGroup,
       leafMesh: movingGroup,
       collider: colliderItem,
+      garagePanels,
+      garageTrackCfg,
+      garageBarrel: barrelMesh,
+      garageTrolley: trolleyMesh,
       isOpen: false,
       baseY: baseY,
       currentOffsetY: 0,
@@ -705,7 +814,9 @@ export class DoorManager {
       toggle: () => this.toggleDoor(doorObj)
     };
 
-    // Attach door reference recursively to movingGroup and all children
+    // Place panels cleanly at closed u = 0 track coordinates
+    this._updateGarageDoorPanels(doorObj);
+
     movingGroup.userData = { door: doorObj };
     movingGroup.traverse(child => {
       child.userData = { door: doorObj };
@@ -1155,15 +1266,13 @@ export class DoorManager {
           door.currentOffsetY = THREE.MathUtils.lerp(
             door.currentOffsetY,
             door.targetOffsetY,
-            Math.min(1.0, delta * 3.2)
+            Math.min(1.0, delta * 3.0)
           );
-          door.movingGroup.position.y = door.baseY + door.currentOffsetY;
-
           if (Math.abs(door.currentOffsetY - door.targetOffsetY) < 0.01) {
             door.currentOffsetY = door.targetOffsetY;
-            door.movingGroup.position.y = door.baseY + door.targetOffsetY;
             door.isAnimating = false;
           }
+          this._updateGarageDoorPanels(door);
         } else if (door.isSliding) {
           door.currentSlideOffset = THREE.MathUtils.lerp(
             door.currentSlideOffset,
