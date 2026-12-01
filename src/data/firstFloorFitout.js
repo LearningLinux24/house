@@ -492,16 +492,16 @@ const TERRACE_GYM_AND_TANK = [
     name: 'Gym Fixed Glass Panel',
     category: 'doors',
     type: 'gym_sliding_panel',
-    box: [14.160, 14.260, 10.200, 12.100, 22.540, 29.300],
+    box: [14.160, 14.260, 10.200, 12.250, 22.540, 29.300],
     material: 'M-GLASS-CLEAR'
   },
   {
     id: 'TER-GYM-DR-GLZ-SLD',
-    name: 'Gym Sliding Glass Panel (Open Walkway)',
+    name: 'Gym Sliding Glass Panel',
     category: 'doors',
     type: 'gym_sliding_panel',
-    // Leave Y = 12.30 to 14.30 open as clean entrance walkway, sliding leaf parked cleanly beside fixed panel
-    box: [14.270, 14.370, 10.350, 12.250, 22.540, 29.300],
+    // Dynamically animated & collided by DoorManager; closed Y = 12.20..14.30, slides to 10.32..12.42 when open
+    box: [14.270, 14.370, 12.200, 14.300, 22.540, 29.300],
     material: 'M-GLASS-CLEAR'
   },
 

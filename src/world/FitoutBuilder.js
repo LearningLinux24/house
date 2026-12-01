@@ -147,6 +147,7 @@ export class FitoutBuilder {
     if (
       item.type === 'door_leaf' ||
       item.type === 'door-leaf' ||
+      item.id === 'TER-GYM-DR-GLZ-SLD' ||
       item.id === 'D6-HANDLE' ||
       item.category === 'gates' ||
       item.type === 'gate' ||
@@ -4448,24 +4449,11 @@ export class FitoutBuilder {
     glass.position.y = railH * 0.2;
     group.add(glass);
 
-    // Sliding Door Brushed Stainless Pull Handles & Floor Guide Track (on sliding leaf)
-    if (item.id === 'TER-GYM-DR-GLZ-SLD') {
-      [-1, 1].forEach(side => {
-        const pull = new THREE.Mesh(new THREE.CylinderGeometry(0.025 * s, 0.025 * s, 1.45 * s, 10), ssMat);
-        pull.position.set(side * (frameD * 0.75), -0.35 * s, -sizeZ * 0.34);
-        group.add(pull);
-        [-0.55 * s, 0.55 * s].forEach(sy => {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018 * s, 0.018 * s, frameD * 0.5, 8), ssMat);
-          post.rotation.z = Math.PI / 2;
-          post.position.set(side * (frameD * 0.52), -0.35 * s + sy, -sizeZ * 0.34);
-          group.add(post);
-        });
-      });
-
-      // Continuous brushed aluminum floor threshold guide track spanning doorway (Y = 10.2..14.3)
+    // Continuous brushed aluminum floor threshold guide track spanning full doorway (Y = 10.20..14.30) attached to fixed panel
+    if (item.id === 'TER-GYM-DR-GLZ-FIX') {
       const trackLen = 4.10 * s;
       const track = new THREE.Mesh(new THREE.BoxGeometry(0.44 * s, 0.045 * s, trackLen), aluMat);
-      track.position.set(-0.02 * s, -sizeY / 2 - 0.015 * s, -0.95 * s);
+      track.position.set(0.05 * s, -sizeY / 2 - 0.015 * s, -1.025 * s);
       group.add(track);
     }
 

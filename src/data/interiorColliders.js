@@ -680,6 +680,24 @@ export const INTERIOR_COLLIDERS = [
     isStepable: true
   },
   {
+    id: 'COL-TER-GYM-DR-FIX',
+    fitoutId: 'TER-GYM-DR-GLZ-FIX',
+    name: 'Terrace Gym Fixed Glass Panel & North Jamb',
+    floor: 'first_floor',
+    box: [13.970, 14.530, 10.000, 12.250, 22.500, 29.350],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-GYM-DR-FRM-R',
+    fitoutId: 'TER-GYM-DR-FRM-R',
+    name: 'Terrace Gym Door South Jamb',
+    floor: 'first_floor',
+    box: [13.970, 14.530, 14.300, 14.500, 22.500, 29.500],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
     id: 'COL-TER-GYM-LADDER',
     fitoutId: 'TER-GYM-LADDER-RAIL-L',
     name: 'Terrace Gym Roof Straight Ladder',

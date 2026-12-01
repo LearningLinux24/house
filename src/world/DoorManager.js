@@ -218,6 +218,18 @@ export const DOOR_SPECS = [
     box: [36.520, 49.230, -0.435, -0.315, 0.050, 7.950],
     axis: 'X',
     openHeight: 7.60 // Lifts vertically UP into ceiling tracks
+  },
+
+  // ── TERRACE GYM SLIDING PATIO DOOR ────────────────────────────────────────
+  {
+    id: 'TER-GYM-DR-GLZ-SLD',
+    name: 'Gym Sliding Door',
+    floor: 'first_floor',
+    material: 'M-ALU-FRAME',
+    isSliding: true,
+    box: [14.270, 14.370, 12.200, 14.300, 22.540, 29.300],
+    axis: 'Y',
+    slideOffset: -1.88 // Slides north alongside fixed panel (Y = 10.32..12.42), opening clear 12.42..14.30 walkway
   }
 ];
 
@@ -363,6 +375,12 @@ export class DoorManager {
       // 1. Motorized Overhead Sectional Garage Door
       if (spec.isGarageOverhead) {
         this.buildOverheadGarageDoor(spec, s);
+        return;
+      }
+
+      // 2. Architectural Glazed Sliding Patio Door (e.g., Terrace Gym Entrance)
+      if (spec.isSliding) {
+        this.buildSlidingDoor(spec, s);
         return;
       }
 
@@ -697,16 +715,120 @@ export class DoorManager {
     this.doors.push(doorObj);
   }
 
+  buildSlidingDoor(spec, s) {
+    const [xmin, xmax, ymin, ymax, zmin, zmax] = spec.box;
+    const sizeX = (xmax - xmin) * s;
+    const sizeY = (zmax - zmin) * s;
+    const sizeZ = (ymax - ymin) * s;
+    const cx = ((xmin + xmax) / 2) * s;
+    const cy = ((zmin + zmax) / 2) * s;
+    const cz = -((ymin + ymax) / 2) * s;
+
+    const movingGroup = new THREE.Group();
+    movingGroup.name = `SlidingDoor_${spec.id}`;
+    movingGroup.position.set(cx, cy, cz);
+
+    const aluMat = this.materials.get('M-ALU-FRAME');
+    const glassMat = this.materials.get('M-GLASS-CLEAR') || this.materials.get('M-GLASS');
+    const ssMat = this.materials.get('M-STEEL-SS');
+
+    const stileW = 0.14 * s;
+    const railH = 0.18 * s;
+    const frameD = Math.max(sizeX, 0.10 * s);
+
+    // 4-sided Aluminum Sash Perimeter Frame
+    [-sizeZ / 2 + stileW / 2, sizeZ / 2 - stileW / 2].forEach(pz => {
+      const stile = new THREE.Mesh(new THREE.BoxGeometry(frameD, sizeY, stileW), aluMat);
+      stile.position.set(0, 0, pz);
+      stile.castShadow = true;
+      movingGroup.add(stile);
+    });
+    [-sizeY / 2 + (railH * 1.4) / 2, sizeY / 2 - railH / 2].forEach((py, idx) => {
+      const h = idx === 0 ? railH * 1.4 : railH;
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(frameD, h, sizeZ - stileW * 2), aluMat);
+      rail.position.set(0, py, 0);
+      rail.castShadow = true;
+      movingGroup.add(rail);
+    });
+
+    // Clear Tempered Safety Glass Inset Pane
+    const glass = new THREE.Mesh(
+      new THREE.BoxGeometry(frameD * 0.28, sizeY - railH * 2.4, sizeZ - stileW * 2),
+      glassMat
+    );
+    glass.position.y = railH * 0.2;
+    movingGroup.add(glass);
+
+    // Dual-Sided Brushed Stainless Vertical Pull Handles near closing/opening latch stile (-Z end = Y_max edge)
+    [-1, 1].forEach(side => {
+      const pull = new THREE.Mesh(new THREE.CylinderGeometry(0.025 * s, 0.025 * s, 1.45 * s, 10), ssMat);
+      pull.position.set(side * (frameD * 0.75), -0.35 * s, -sizeZ * 0.36);
+      movingGroup.add(pull);
+      [-0.55 * s, 0.55 * s].forEach(sy => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018 * s, 0.018 * s, frameD * 0.5, 8), ssMat);
+        post.rotation.z = Math.PI / 2;
+        post.position.set(side * (frameD * 0.52), -0.35 * s + sy, -sizeZ * 0.36);
+        movingGroup.add(post);
+      });
+    });
+
+    this.rootGroup.add(movingGroup);
+
+    // Full doorway depth collider along X (13.97..14.53) so player cannot clip through closed glass
+    const midX = (xmin + xmax) / 2;
+    const halfDepth = Math.max((xmax - xmin) / 2, 0.28);
+    const colliderItem = {
+      id: `${spec.id}-COL`,
+      box: [(midX - halfDepth) * s, (midX + halfDepth) * s, ymin * s, ymax * s, zmin * s, zmax * s],
+      disabled: false
+    };
+    if (this.collision && this.collision.colliders) {
+      this.collision.colliders.push(colliderItem);
+    }
+
+    // Spec slideOffset in spec Y -> Three.js delta Z = -slideOffset * s
+    const openSlideZ = -(spec.slideOffset || -1.88) * s;
+
+    const doorObj = {
+      spec: spec,
+      id: spec.id,
+      name: spec.name,
+      floor: spec.floor,
+      isSliding: true,
+      movingGroup: movingGroup,
+      leafMesh: movingGroup,
+      collider: colliderItem,
+      isOpen: false,
+      baseX: cx,
+      baseZ: cz,
+      currentSlideOffset: 0,
+      targetSlideOffset: 0,
+      openSlideOffset: openSlideZ,
+      isAnimating: false,
+      worldCenter: new THREE.Vector3(cx, cy, cz),
+      toggle: () => this.toggleDoor(doorObj)
+    };
+
+    movingGroup.userData = { door: doorObj };
+    movingGroup.traverse(child => {
+      child.userData = { door: doorObj };
+    });
+
+    this.interactiveMeshes.push(movingGroup);
+    this.doors.push(doorObj);
+  }
+
   addGateDetails(leafMesh, spec, width, height, thickness, s) {
     const msMat = this.materials.get('M-GATE-MS');
     const ssMat = this.materials.get('M-STEEL-SS');
+    const brassMat = this.materials.get('M-BRASS');
 
     const group = new THREE.Group();
     group.name = `GateDetails_${spec.id}`;
 
     const isAxisX = spec.axis === 'X';
-    const frameTubeSize = 0.16 * s; // 2.2 inches RHS square tube
-    const kickHeight = Math.min(1.8 * s, height * 0.25);
+    const frameTubeSize = 0.18 * s; // 2.4 inches RHS square tube
+    const kickHeight = Math.min(2.65 * s, height * 0.36);
     const kickY = -height / 2 + kickHeight / 2;
 
     // 0. Open Outer RHS Perimeter Steel Tube Frame (Stiles + Top/Bottom Rails)
@@ -730,40 +852,52 @@ export class DoorManager {
       group.add(rail);
     });
 
-    // 1. Solid lower kick-plate (bottom section of gate)
+    // 1. Solid lower steel privacy panel + warm brass architectural divider strip
     const kickWidth = width - frameTubeSize * 2;
     const kickGeo = isAxisX
-      ? new THREE.BoxGeometry(kickWidth, kickHeight, thickness * 0.72)
-      : new THREE.BoxGeometry(thickness * 0.72, kickHeight, kickWidth);
+      ? new THREE.BoxGeometry(kickWidth, kickHeight, thickness * 0.80)
+      : new THREE.BoxGeometry(thickness * 0.80, kickHeight, kickWidth);
     const kickMesh = new THREE.Mesh(kickGeo, msMat);
     kickMesh.position.set(0, kickY, 0);
     kickMesh.castShadow = true;
+    kickMesh.receiveShadow = true;
     group.add(kickMesh);
 
-    // Kick-plate architectural edge/trim
-    const kickEdge = new THREE.LineSegments(
-      new THREE.EdgesGeometry(kickGeo),
-      this.materials.getEdgeMaterial()
-    );
-    kickMesh.add(kickEdge);
+    const brassBandGeo = isAxisX
+      ? new THREE.BoxGeometry(kickWidth, 0.055 * s, thickness * 0.88)
+      : new THREE.BoxGeometry(thickness * 0.88, 0.055 * s, kickWidth);
+    const brassBand = new THREE.Mesh(brassBandGeo, brassMat);
+    brassBand.position.set(0, kickY + kickHeight / 2 + 0.028 * s, 0);
+    group.add(brassBand);
 
-    // 2. Open-Air Horizontal Architectural Steel Slats / Louvers with Crisp Light Gaps
-    const numSlats = height > 6.5 * s ? 10 : (spec.isGate && width > 4.5 * s ? 9 : 7);
-    const slatStartY = kickY + kickHeight / 2 + 0.22 * s;
-    const slatEndY = height / 2 - frameTubeSize - 0.14 * s;
-    const slatSpacing = (slatEndY - slatStartY) / Math.max(1, numSlats - 1);
-    const slatHeight = 0.16 * s;
-    const slatThick = thickness * 0.85;
+    // Subtle recessed stiffening center mullion behind privacy louvers
+    const spineGeo = isAxisX
+      ? new THREE.BoxGeometry(0.10 * s, height - kickHeight - frameTubeSize, thickness * 0.42)
+      : new THREE.BoxGeometry(thickness * 0.42, height - kickHeight - frameTubeSize, 0.10 * s);
+    [-width * 0.20, width * 0.20].forEach(mPos => {
+      const spine = new THREE.Mesh(spineGeo, msMat);
+      spine.position.set(isAxisX ? mPos : 0, (kickY + kickHeight / 2 + height / 2) * 0.5, isAxisX ? 0 : mPos);
+      group.add(spine);
+    });
+
+    // 2. High-Privacy Closely Spaced Architectural Louver Planks (only narrow 0.05 ft daylight slits)
+    const louverBottom = kickY + kickHeight / 2 + 0.20 * s;
+    const louverTop = height / 2 - frameTubeSize - 0.16 * s;
+    const numSlats = height > 6.5 * s ? 17 : 13;
+    const slatSpacing = (louverTop - louverBottom) / Math.max(1, numSlats - 1);
+    const slatHeight = Math.min(0.24 * s, slatSpacing * 0.82);
+    const slatThick = thickness * 0.90;
     const slatWidth = width - frameTubeSize * 2;
 
     for (let i = 0; i < numSlats; i++) {
-      const curY = slatStartY + i * slatSpacing;
+      const curY = louverBottom + i * slatSpacing;
       const slatGeo = isAxisX
         ? new THREE.BoxGeometry(slatWidth, slatHeight, slatThick)
         : new THREE.BoxGeometry(slatThick, slatHeight, slatWidth);
       const slatMesh = new THREE.Mesh(slatGeo, msMat);
       slatMesh.position.set(0, curY, 0);
       slatMesh.castShadow = true;
+      slatMesh.receiveShadow = true;
       group.add(slatMesh);
     }
 
@@ -957,6 +1091,9 @@ export class DoorManager {
       if (d.isGarageOverhead) {
         d.targetOffsetY = d.isOpen ? d.openOffsetY : 0;
         d.isAnimating = true;
+      } else if (d.isSliding) {
+        d.targetSlideOffset = d.isOpen ? d.openSlideOffset : 0;
+        d.isAnimating = true;
       } else {
         d.targetAngle = d.isOpen ? d.openAngle : 0;
         d.isAnimating = true;
@@ -1025,6 +1162,21 @@ export class DoorManager {
           if (Math.abs(door.currentOffsetY - door.targetOffsetY) < 0.01) {
             door.currentOffsetY = door.targetOffsetY;
             door.movingGroup.position.y = door.baseY + door.targetOffsetY;
+            door.isAnimating = false;
+          }
+        } else if (door.isSliding) {
+          door.currentSlideOffset = THREE.MathUtils.lerp(
+            door.currentSlideOffset,
+            door.targetSlideOffset,
+            Math.min(1.0, delta * 4.8)
+          );
+          door.movingGroup.position.z = door.baseZ + door.currentSlideOffset;
+          door.worldCenter.z = door.baseZ + door.currentSlideOffset;
+
+          if (Math.abs(door.currentSlideOffset - door.targetSlideOffset) < 0.01) {
+            door.currentSlideOffset = door.targetSlideOffset;
+            door.movingGroup.position.z = door.baseZ + door.targetSlideOffset;
+            door.worldCenter.z = door.baseZ + door.targetSlideOffset;
             door.isAnimating = false;
           }
         } else {
