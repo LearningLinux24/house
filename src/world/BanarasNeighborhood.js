@@ -200,12 +200,12 @@ export class BanarasNeighborhood {
     };
 
     // Full unbroken Chunar sandstone flagstone substrate spanning the ENTIRE urban ground
-    // Split around the Hero Plot (-0.75..50.0, Z=-24..0.75) & threshold aprons (d7Plaza, g1Walk, g2)
-    addStonePlane(-240.0, 230.0, -210.0, -24.0, 0.008); // All West/Rear (-Z)
-    addStonePlane(-240.0, -14.0, -24.0, 3.8, 0.008);   // West Chowk & South Enclosure (-X)
+    // Split around the Hero Plot (-0.75..50.0, Z=-24..0.75); threshold aprons sit above at +0.012..0.014s
+    addStonePlane(-290.0, 290.0, -210.0, -24.0, 0.008); // All West/Rear (-Z)
+    addStonePlane(-290.0, -14.0, -24.0, 0.75, 0.008);  // West Chowk & South Enclosure (-X)
     addStonePlane(-14.0, -0.75, -24.0, -7.56, 0.008);  // Outside West garden wall
-    addStonePlane(50.0, 230.0, -24.0, 3.8, 0.008);     // East Lane & North Enclosure (+X)
-    addStonePlane(-240.0, 230.0, 3.8, 172.0, 0.008);   // Full Across-Street Gali Labyrinth + Ghat Esplanade (+Z)
+    addStonePlane(50.0, 290.0, -24.0, 0.75, 0.008);    // East Lane & North Enclosure (+X)
+    addStonePlane(-290.0, 290.0, 0.75, 172.0, 0.008);  // Front Mohalla Gali + Cross-Galis + Ghat Esplanade (+Z)
 
     // Raised Temple Chowk Apron directly across from D7 & G2 (X = 6..24, Z = 16.5..34)
     addStonePlane(6.0, 24.0, 16.5, 34.0, 0.024, 'M-BNR-STONE', 5 * s);
@@ -532,10 +532,10 @@ export class BanarasNeighborhood {
       if (!skipCollider) {
         this._addCollider(
           `BNR-BLD-${id}`,
-          x1 - (facing === '-X' ? 0.5 : 0),
-          x2 + (facing === '+X' ? 0.5 : 0),
-          z1 - (facing === '-Z' ? 0.5 : 0),
-          z2 + (facing === '+Z' ? 0.5 : 0),
+          x1 - (facing === '-X' ? 0.14 : 0.08),
+          x2 + (facing === '+X' ? 0.14 : 0.08),
+          z1 - (facing === '-Z' ? 0.14 : 0.08),
+          z2 + (facing === '+Z' ? 0.14 : 0.08),
           0,
           totalH + 3.0,
           'haveli'
@@ -631,15 +631,15 @@ export class BanarasNeighborhood {
       tileFt: 8 * s
     });
 
-    // ── COMPLETE 4-SIDE ENCLOSURE WALLS (Zero Empty Land Left Visible!) ─────────
-    // 1) West/South Perimeter Bank (X = -280..-98 from Z = -58..+170 -> unbroken skyline to West & Ghats!)
+    // ── COMPLETE 4-SIDE ENCLOSURE WALLS (Real Visible Building Walls Only — Zero Invisible Walls!) ──
+    // 1) West/South Perimeter Bank (X = -280..-98 from Z = -59..+172 -> unbroken skyline with zero gaps!)
     const westEnclRows = [
-      [-150, -98, -58, 12, 3, '+X'],
-      [-150, -98, 14, 88, 4, '+X'],
-      [-150, -98, 90, 170, 3, '+X'],
-      [-220, -152, -58, 52, 4, '+X'],
-      [-220, -152, 54, 170, 4, '+X'],
-      [-280, -222, -58, 170, 4, '+X']
+      [-150, -98, -59, 13, 3, '+X'],
+      [-150, -98, 13, 89, 4, '+X'],
+      [-150, -98, 89, 172, 3, '+X'],
+      [-220, -152, -59, 52, 4, '+X'],
+      [-220, -152, 52, 172, 4, '+X'],
+      [-280, -222, -59, 172, 4, '+X']
     ];
     westEnclRows.forEach(([x1, x2, z1, z2, stories, facing], idx) => {
       addHaveli(chunks.enclosureWS, {
@@ -648,26 +648,26 @@ export class BanarasNeighborhood {
       });
     });
 
-    // 2) West/Rear Horizon Enclosure (-Z = -175..-59 across X = -280..+275)
-    for (let rx = -280, i = 0; rx < 260; rx += 54, i++) {
+    // 2) West/Rear Horizon Enclosure (-Z = -175..-59 across X = -280..+280 seamlessly!)
+    for (let rx = -280, i = 0; rx < 265; rx += 54, i++) {
       addHaveli(chunks.enclosureWS, {
-        id: `ENC-R1-${i}`, x1: rx, x2: rx + 51, z1: -112, z2: -59,
+        id: `ENC-R1-${i}`, x1: rx, x2: rx + 54, z1: -112, z2: -59,
         stories: 3 + (i % 2), facing: '+Z', noShadow: true, skipDetails: true, chabutraDepth: 0, addJharokha: false
       });
       addHaveli(chunks.enclosureWS, {
-        id: `ENC-R2-${i}`, x1: rx - 14, x2: rx + 39, z1: -175, z2: -115,
+        id: `ENC-R2-${i}`, x1: rx - 14, x2: rx + 40, z1: -175, z2: -115,
         stories: 4 + ((i + 1) % 2), facing: '+Z', noShadow: true, skipDetails: true, chabutraDepth: 0, addJharokha: false, skipCollider: true
       });
     }
 
-    // 3) North/East Outer Enclosure (+X = +87..+280 down to Ghats at +Z = +170)
+    // 3) North/East Outer Enclosure (+X = +87..+280 from -59 down to Ghats at +Z = +172, leaving open alleys between E1..E4 accessible up to +87!)
     const eastEnclRows = [
-      [87, 146, -58, 22, 4, '-X'],
-      [87, 146, 24, 96, 3, '-X'],
-      [87, 146, 98, 170, 3, '-X'],
-      [148, 215, -58, 56, 4, '-X'],
-      [148, 215, 58, 170, 4, '-X'],
-      [217, 280, -58, 170, 4, '-X']
+      [87, 146, -59, 23, 4, '-X'],
+      [87, 146, 23, 97, 3, '-X'],
+      [87, 146, 97, 172, 3, '-X'],
+      [148, 215, -59, 56, 4, '-X'],
+      [148, 215, 56, 172, 4, '-X'],
+      [217, 280, -59, 172, 4, '-X']
     ];
     eastEnclRows.forEach(([x1, x2, z1, z2, stories, facing], idx) => {
       addHaveli(chunks.enclosureNE, {
@@ -675,11 +675,6 @@ export class BanarasNeighborhood {
         noShadow: true, skipDetails: true, chabutraDepth: 0, addJharokha: false, skipCollider: idx >= 3
       });
     });
-
-    // Continuous outer boundary wall colliders around the entire playable Mohalla square (-98..+62.5, -58.5..+171)
-    this._addCollider('BNR-PERIM-WEST', -112, -97.6, -65, 172, 0, 50, 'perimeter');
-    this._addCollider('BNR-PERIM-REAR', -112, 75, -72, -58.6, 0, 50, 'perimeter');
-    this._addCollider('BNR-PERIM-EAST', 62.2, 76, -65, 172, 0, 50, 'perimeter');
 
     Object.values(chunks).forEach(grp => {
       mergeGroupByMaterial(grp);
@@ -812,7 +807,7 @@ export class BanarasNeighborhood {
     addCow(-10.5, -14.0, 0.5);
     addCow(21.0, 17.5, -0.7);
     if (!this.isTouchDevice) {
-      addCow(59.5, -14.0, 0.2);
+      addCow(59.5, -28.0, 0.2);
     }
 
     const addAutoRickshaw = (x, z, rotY) => {
@@ -998,6 +993,19 @@ export class BanarasNeighborhood {
       this._addBoxMesh(b, 7.2 * s, 2.8 * s, 3.4 * s, 0, 3.0 * s, 0, idx % 2 === 0 ? 'M-BNR-SAFFRON' : 'M-BNR-WALL-CREAM');
       this._addBoxMesh(b, 7.8 * s, 0.35 * s, 3.9 * s, 0, 4.5 * s, 0, idx % 2 === 0 ? 'M-BNR-SINDOOR' : 'M-BNR-SAFFRON');
       ghatGroup.add(b);
+    });
+
+    // Flanking Sandstone Ghat Bastion Wing Walls (visible masonry walls at X = -99..-97 & X = +87..+89 along Z = 172..206)
+    [
+      ['BNR-GHAT-WALL-S', -100, -98, 172, 206],
+      ['BNR-GHAT-WALL-N', 87, 89, 172, 206]
+    ].forEach(([id, x1, x2, z1, z2]) => {
+      const w = (x2 - x1) * s;
+      const d = (z2 - z1) * s;
+      const h = 10.5 * s; // -4.0..+6.5s spanning all lowered ghat steps into River Ganga
+      this._addBoxMesh(ghatGroup, w, h, d, ((x1 + x2) * 0.5) * s, 1.25 * s, ((z1 + z2) * 0.5) * s, 'M-BNR-STONE-WARM', { tileFt: 10 * s });
+      this._addBoxMesh(ghatGroup, w + 0.4 * s, 0.5 * s, d + 0.4 * s, ((x1 + x2) * 0.5) * s, 6.6 * s, ((z1 + z2) * 0.5) * s, 'M-BNR-SINDOOR', { tileFt: 6 * s });
+      this._addCollider(id, x1, x2, z1, z2, -5.0, 12.0, 'ghat_wing_wall');
     });
 
     // Strict Waterline Safety Barrier: lets pedestrians walk down Ghat steps to Z = 204.2s, NEVER into/onto River Ganga!

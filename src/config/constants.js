@@ -39,7 +39,7 @@ export const PLAYER_CONFIG = {
   sprintMultiplier: 1.75,                // Sprint multiplier
   stepMaxHeight: 1.40 * WORLD_SCALE,     // Maximum step height human can climb (comfortable riser climbing)
   groundSnapSpeed: 22.0,                 // Smoothing factor for floor elevation
-  jumpForce: 19.8 * WORLD_SCALE,         // Initial jump impulse velocity (clears 3.5ft parapets & balconies cleanly)
+  jumpForce: 15.0 * WORLD_SCALE,         // Initial jump impulse velocity (~2.45ft apex: clears 1.5ft gym tank wall, blocked by 3.25ft parapets)
   gravity: 46.0 * WORLD_SCALE            // Gravity acceleration (ft/sec^2) for crisp, athletic jump
 };
 
