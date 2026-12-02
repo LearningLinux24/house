@@ -944,7 +944,11 @@ export class FurnitureManager {
       player.velocityY = 0;
       player.isGrounded = true;
 
-      if (ui) ui.showToast('Resting in bed... Press [E] or [Space] to wake up');
+      if (ui) {
+        ui.showToast(ui.isTouchDevice
+          ? 'Resting in bed — Tap Wake Up when ready'
+          : 'Resting in bed... Press [E] or [Space] to wake up');
+      }
     } else if (item.type === 'chair' || item.type === 'toilet') {
       this.activeState = 'sitting';
       this.activeItem = item;
@@ -959,7 +963,11 @@ export class FurnitureManager {
       player.velocityY = 0;
       player.isGrounded = true;
 
-      if (ui) ui.showToast(`Seated on ${item.name}. Press [E] or [Space] to stand up`);
+      if (ui) {
+        ui.showToast(ui.isTouchDevice
+          ? `Seated on ${item.name}`
+          : `Seated on ${item.name}. Press [E] or [Space] to stand up`);
+      }
     }
   }
 

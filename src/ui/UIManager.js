@@ -88,6 +88,10 @@ export class UIManager {
     this.onTeleport = options.onTeleport || (() => {});
     this.onToggleKeybinds = options.onToggleKeybinds || (() => {});
 
+    if (this.isTouchDevice && this.elements.modeBadge) {
+      this.elements.modeBadge.textContent = 'Walk';
+    }
+
     this.initEvents();
     this.initLoadingSequence();
   }
@@ -465,7 +469,7 @@ export class UIManager {
     if (isOrbitMode) {
       if (this.elements.crosshair) this.elements.crosshair.style.display = 'none';
       if (this.elements.modeBadge) {
-        this.elements.modeBadge.textContent = 'Dollhouse Overview';
+        this.elements.modeBadge.textContent = this.isTouchDevice ? 'Dollhouse' : 'Dollhouse Overview';
         this.elements.modeBadge.className = 'hud-badge orbit';
       }
       if (this.elements.btnToggleView) {
@@ -474,7 +478,7 @@ export class UIManager {
     } else {
       if (this.elements.crosshair) this.elements.crosshair.style.display = 'flex';
       if (this.elements.modeBadge) {
-        this.elements.modeBadge.textContent = 'First-Person Walk';
+        this.elements.modeBadge.textContent = this.isTouchDevice ? 'Walk' : 'First-Person Walk';
         this.elements.modeBadge.className = 'hud-badge fps';
       }
       if (this.elements.btnToggleView) {
@@ -521,6 +525,7 @@ export class UIManager {
   }
 
   showInteractionPrompt(text) {
+    if (this.isTouchDevice) return;
     if (this.elements.interactionPrompt && this.elements.interactionLabel) {
       if (this._lastPromptText !== text) {
         this._lastPromptText = text;

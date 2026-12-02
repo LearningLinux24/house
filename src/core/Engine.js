@@ -136,7 +136,13 @@ export class Engine {
 
     // 10b. Mobile & Tablet Touch Controls
     this.isTouchDevice = checkIsTouchDevice();
+    if (this.isTouchDevice && typeof document !== 'undefined') {
+      document.body.classList.add('is-touch-device');
+    }
     this.touchControls = new TouchControls(this);
+    if (this.isTouchDevice && this.touchControls.setTeleports) {
+      this.touchControls.setTeleports(getAllTeleports());
+    }
 
     // 11. UI State
     this.roofVisible = true;
@@ -288,21 +294,42 @@ export class Engine {
     this._lastAvatarZ = 0;
     this._lastAvatarYaw = 0;
 
-    let pointerDownPos = { x: 0, y: 0 };
+    let pointerDownPos = { x: 0, y: 0, time: 0, type: 'mouse', id: null };
+    this._lastTouchOrbitTapMs = 0;
+    const isUiOverlay = (t) => !!(t && t.closest && t.closest('#ui-layer, #keybinds-modal, #blocker, #mobile-touch-root, #minimap-widget'));
+
     window.addEventListener('pointerdown', (e) => {
-      pointerDownPos = { x: e.clientX, y: e.clientY };
+      if (e.isPrimary === false) return;
+      pointerDownPos = {
+        x: e.clientX,
+        y: e.clientY,
+        time: performance.now(),
+        type: e.pointerType || 'mouse',
+        id: e.pointerId
+      };
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (e.isPrimary === false || e.pointerId !== pointerDownPos.id) return;
+      if (e.pointerType !== 'touch' || !this.cameraCtrl.isOrbitMode || isUiOverlay(e.target)) return;
+      const elapsed = performance.now() - pointerDownPos.time;
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (elapsed <= 340 && dist <= 14) {
+        this._lastTouchOrbitTapMs = performance.now();
+        this._handleOrbitClick(e);
+      }
     });
 
     window.addEventListener('click', (e) => {
-      if (e.target && e.target.closest && e.target.closest('#ui-layer, #keybinds-modal, #blocker, #mobile-touch-root')) {
-        return;
-      }
+      if (isUiOverlay(e.target)) return;
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (dist > 5) return; // Ignore drag operations (e.g. orbit rotation)
+      const maxSlop = pointerDownPos.type === 'touch' ? 14 : 6;
+      if (dist > maxSlop) return; // Ignore drag operations (e.g. orbit rotation)
 
       if (this.cameraCtrl.fpControls.isLocked) {
         this.handleInteraction();
       } else if (this.cameraCtrl.isOrbitMode) {
+        if (performance.now() - this._lastTouchOrbitTapMs < 420) return;
         this._handleOrbitClick(e);
       }
     });
@@ -335,7 +362,11 @@ export class Engine {
     }
     this.sceneManager.requestShadowUpdate();
     if (showToast && this.ui) {
-      this.ui.showToast(`☀️ Lighting Mood: ${preset.label} ([T] to cycle)`);
+      this.ui.showToast(
+        this.isTouchDevice
+          ? `☀️ Lighting: ${preset.label}`
+          : `☀️ Lighting Mood: ${preset.label} ([T] to cycle)`
+      );
     }
   }
 
@@ -470,7 +501,9 @@ export class Engine {
       this.cameraCtrl.setMode(false, this.player);
     } else {
       this.sceneManager.camera.position.copy(this.player.position);
-      this.cameraCtrl.fpControls.lock();
+      if (!this.isTouchDevice) {
+        this.cameraCtrl.fpControls.lock();
+      }
     }
     this.sceneManager.requestShadowUpdate();
   }

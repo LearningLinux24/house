@@ -1272,7 +1272,12 @@ export class VehicleManager {
     }
 
     if (ui) {
-      ui.showToast('🚗 Driving (India RHD) • W/S: Drive/Brake • A/D: Steer • H: Horn • L: Lights • G: Garage Door • C: Camera • E: Exit', 4500);
+      ui.showToast(
+        ui.isTouchDevice
+          ? '🚗 Driving SUV (India RHD) • Left: Steer • Right: Gas / Rev'
+          : '🚗 Driving (India RHD) • W/S: Drive/Brake • A/D: Steer • H: Horn • L: Lights • G: Garage Door • C: Camera • E: Exit',
+        4000
+      );
       ui.hideInteractionPrompt();
     }
   }
@@ -1446,7 +1451,12 @@ export class VehicleManager {
           }
 
           if (hitColliderId && garageDoorColliderId && hitColliderId === garageDoorColliderId && ui) {
-            ui.showToast('🛑 Garage Door is Closed! Press [G] to Open', 1200);
+            ui.showToast(
+              ui.isTouchDevice
+                ? '🛑 Garage Door Closed — Tap Garage Button'
+                : '🛑 Garage Door is Closed! Press [G] to Open',
+              1200
+            );
           }
         }
       }
