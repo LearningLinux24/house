@@ -1723,16 +1723,16 @@ export class VehicleManager {
       }
     }
 
-    // Enforce outer drive world boundary using all 4 rotated corners (keeps SUV cleanly on finished Mohalla / Ghat roads)
+    // Enforce outer drive world boundary using all 4 rotated corners (keeps SUV inside stone Mohalla / Ghat promenade)
     const extX = halfW * Math.abs(cosY) + halfL * Math.abs(sinY);
     const extZ = halfW * Math.abs(sinY) + halfL * Math.abs(cosY);
     const obbCX = curX + midLocalZ * fx;
     const obbCZ = curZ + midLocalZ * fz;
 
-    if (obbCX - extX < -194.0 * s) curX += (-194.0 * s) - (obbCX - extX);
-    if (obbCX + extX > +164.0 * s) curX -= (obbCX + extX) - (+164.0 * s);
-    if (obbCZ + extZ > 219.0 * s) curZ -= (obbCZ + extZ) - (219.0 * s);
-    if (obbCZ - extZ < -128.0 * s) curZ += (-128.0 * s) - (obbCZ - extZ);
+    if (obbCX - extX < -97.0 * s) curX += (-97.0 * s) - (obbCX - extX);
+    if (obbCX + extX > +61.5 * s) curX -= (obbCX + extX) - (+61.5 * s);
+    if (obbCZ + extZ > 168.5 * s) curZ -= (obbCZ + extZ) - (168.5 * s);
+    if (obbCZ - extZ < -57.5 * s) curZ += (-57.5 * s) - (obbCZ - extZ);
 
     return [curX, curZ, primaryHitId];
   }

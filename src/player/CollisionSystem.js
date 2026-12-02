@@ -16,6 +16,7 @@ export class CollisionSystem {
     this.colliders = colliders;
     this.slabs = slabs;
     this.scale = scale;
+    this.exteriorEnabled = true;
     this._terraceGymZone = zones.find(z => z.id === 'F15') || null;
     this._precomputeBounds();
   }
@@ -116,7 +117,13 @@ export class CollisionSystem {
     const isEastEntranceStairs = (xs >= 27.00 && xs <= 33.25 && ys >= -3.10 && ys < -0.75);
 
     if ((xs < -0.75 || xs > 50.0 || ys < -0.75 || ys > 24.0) && !isEastEntranceStairs) {
-      baseElev = 0.00;
+      if (this.exteriorEnabled && ys <= -184 && ys > -195) {
+        baseElev = -1.40 * s;
+      } else if (this.exteriorEnabled && ys <= -195 && ys >= -206) {
+        baseElev = -2.80 * s;
+      } else {
+        baseElev = 0.00;
+      }
     } else if (unscaledElev >= 18.0) {
       // ═════════════════════════════════════════════════════════════════════
       // TIER 1 · TERRACE FLOOR  (unscaledElev >= 18.0)

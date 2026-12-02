@@ -151,6 +151,7 @@ export class Engine {
 
     // 11. UI State
     this.roofVisible = true;
+    this.exteriorVisible = true;
     this.labelsVisible = false;
     this.promptsVisible = false;
     this.furnitureVisible = true;
@@ -220,10 +221,12 @@ export class Engine {
       }
       if (isOrbit) {
         this.houseBuilder.setRoofVisibility(false);
+        this.applyExteriorVisibility(false);
       } else {
-        // When returning to First-Person, restore full house view
+        // When returning to First-Person, restore full house & user exterior preference
         this.setFloorFilter('all', false);
         this.houseBuilder.setRoofVisibility(this.roofVisible);
+        this.applyExteriorVisibility(this.exteriorVisible);
       }
       this.sceneManager.requestShadowUpdate();
     });
@@ -280,6 +283,7 @@ export class Engine {
       const enabled = this.sceneManager.togglePostFX();
       this.ui.showToast(`Cinema Glow (Bloom): ${enabled ? 'ON' : 'OFF (Ultra-Smooth 60 FPS)'}`);
     });
+    this.input.on('toggleExterior', () => { if (!isModalOpen()) this.toggleExterior(); });
     this.input.on('toggleKeybinds', () => this.ui.toggleKeybinds());
     this.input.on('closeKeybinds', () => {
       if (this.ui.isKeybindsModalOpen) {
@@ -392,6 +396,30 @@ export class Engine {
     this.houseBuilder.setRoofVisibility(this.roofVisible);
     this.ui.setRoofButtonState(this.roofVisible);
     this.sceneManager.requestShadowUpdate();
+  }
+
+  applyExteriorVisibility(visible) {
+    if (this.environment && this.environment.setExteriorVisible) {
+      this.environment.setExteriorVisible(visible);
+    }
+    if (this.collision) {
+      this.collision.exteriorEnabled = !!visible;
+      if (this.collision.colliders) {
+        for (let i = 0; i < this.collision.colliders.length; i++) {
+          const c = this.collision.colliders[i];
+          if (c && c.isExterior) c.disabled = !visible;
+        }
+      }
+    }
+    this.sceneManager.requestShadowUpdate();
+  }
+
+  toggleExterior() {
+    const currentlyShown = this.environment?.isExteriorVisible ? this.environment.isExteriorVisible() : this.exteriorVisible;
+    const next = this.cameraCtrl.isOrbitMode ? !currentlyShown : !this.exteriorVisible;
+    this.exteriorVisible = next;
+    this.applyExteriorVisibility(next);
+    this.ui.showToast(next ? '🏘️ Banaras Exterior: Visible ([X] to hide)' : '🏠 Exterior: Hidden ([X] to show)');
   }
 
   toggleLabels() {

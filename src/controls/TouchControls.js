@@ -305,9 +305,10 @@ export class TouchControls {
               <div class="m-section-lbl">SCENE & HELPERS</div>
               <div class="m-seg-grid-2">
                 <button id="m-drw-roof" class="m-drawer-toggle active" type="button">🏠 Roof: ON</button>
+                <button id="m-drw-ext" class="m-drawer-toggle active" type="button">🏘️ Exterior: ON</button>
                 <button id="m-drw-furn" class="m-drawer-toggle active" type="button">🛋️ Furniture: ON</button>
                 <button id="m-drw-labels" class="m-drawer-toggle" type="button">🏷️ Labels: OFF</button>
-                <button id="m-drw-bloom" class="m-drawer-toggle" type="button">✨ Cinema Glow</button>
+                <button id="m-drw-bloom" class="m-drawer-toggle" type="button">✨ Glow: OFF</button>
                 <button id="m-drw-garage" class="m-drawer-toggle" type="button">🚗 Garage Door</button>
                 <button id="m-drw-reset" class="m-drawer-toggle m-drawer-warn" type="button">📍 Reset to Gate</button>
               </div>
@@ -389,6 +390,7 @@ export class TouchControls {
       drawerBackdrop: q('#m-drawer-backdrop'),
       drawerClose: q('#m-drawer-close'),
       drwRoof: q('#m-drw-roof'),
+      drwExt: q('#m-drw-ext'),
       drwFurn: q('#m-drw-furn'),
       drwLabels: q('#m-drw-labels'),
       drwBloom: q('#m-drw-bloom'),
@@ -679,6 +681,7 @@ export class TouchControls {
       });
     }
     bindTap(this.dom.drwRoof, () => this.engine.toggleRoof());
+    bindTap(this.dom.drwExt, () => this.engine.toggleExterior());
     bindTap(this.dom.drwFurn, () => this.engine.toggleFurniture());
     bindTap(this.dom.drwLabels, () => this.engine.toggleLabels());
     bindTap(this.dom.drwBloom, () => {
@@ -933,11 +936,13 @@ export class TouchControls {
     const vm = this.engine.vehicleManager;
     const presetId = this.engine.lighting?.currentPresetId || 'golden';
     const pov = cam ? cam.getPOVMode() : 'first_person';
+    const extOn = this.engine.environment?.isExteriorVisible ? (this.engine.environment.isExteriorVisible() ? 1 : 0) : 1;
     const stateSig = [
       nextMode,
       this.engine.furnitureManager?.activeState || 'none',
       this.engine.currentFloorFilter || 'all',
       this.engine.roofVisible ? 1 : 0,
+      extOn,
       this.engine.furnitureVisible ? 1 : 0,
       this.engine.labelsVisible ? 1 : 0,
       this.engine.sceneManager?.postFXEnabled ? 1 : 0,
@@ -1009,9 +1014,14 @@ export class TouchControls {
     if (this.dom.orbitLabels) this.dom.orbitLabels.classList.toggle('active', labelsOn);
 
     // Drawer States
+    const extOn = this.engine.environment?.isExteriorVisible ? !!this.engine.environment.isExteriorVisible() : true;
     if (this.dom.drwRoof) {
       this.dom.drwRoof.classList.toggle('active', roofOn);
       this.dom.drwRoof.textContent = `🏠 Roof: ${roofOn ? 'ON' : 'OFF'}`;
+    }
+    if (this.dom.drwExt) {
+      this.dom.drwExt.classList.toggle('active', extOn);
+      this.dom.drwExt.textContent = `🏘️ Exterior: ${extOn ? 'ON' : 'OFF'}`;
     }
     if (this.dom.drwFurn) {
       this.dom.drwFurn.classList.toggle('active', furnOn);

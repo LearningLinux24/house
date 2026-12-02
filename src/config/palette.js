@@ -641,10 +641,10 @@ export const PALETTE = {
     emissiveIntensity: 0.85
   },
   'M-BNR-GANGA': {
-    color: '#346D82',
-    roughness: 0.18,
-    metalness: 0.28,
-    envMapIntensity: 1.20
+    color: '#124E66',
+    roughness: 0.62,
+    metalness: 0.04,
+    envMapIntensity: 0.20
   },
   'M-PAINT-INT': {
     color: '#F5EFE2',

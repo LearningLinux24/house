@@ -18,6 +18,7 @@ export class Player {
     this.ladderPhaseTimer = 0;
     this._ladderDismountStartX = 0;
     this._lastClimbDir = 1;
+    this._ignoreLadderUpUntilRelease = false;
 
     // Reusable scratch objects to eliminate per-frame GC allocations
     this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -43,9 +44,9 @@ export class Player {
       ys >= 17.20 && ys <= 19.90;
 
     const nearTop =
-      elevS >= 31.0 && elevS <= 33.2 &&
-      xs >= 11.75 && xs <= 14.35 &&
-      ys >= 17.20 && ys <= 19.90;
+      elevS >= 31.0 && elevS <= 34.2 &&
+      xs >= 11.20 && xs <= 14.95 &&
+      ys >= 16.60 && ys <= 20.40;
 
     return { s, xs, ys, elevS, nearBottom, nearTop };
   }
@@ -66,6 +67,7 @@ export class Player {
         this.ladderState = 'dismounting_top';
         this.ladderPhaseTimer = 0;
         this._ladderDismountStartX = this.position.x;
+        this._ignoreLadderUpUntilRelease = false;
         this.isGrounded = false;
         this.velocityY = 0;
         if (ui) ui.showToast('🪜 Climbing down to Terrace...', 2000);
@@ -75,6 +77,7 @@ export class Player {
     }
 
     // Pressing E again while climbing toggles auto direction
+    this._ignoreLadderUpUntilRelease = false;
     if (this.ladderState === 'auto_up') {
       this.ladderState = 'auto_down';
     } else if (this.ladderState === 'auto_down') {
@@ -136,7 +139,11 @@ export class Player {
     this.position.z = THREE.MathUtils.lerp(this.position.z, ladderClimbZ, Math.min(1, dt * 14));
 
     const climbSpeed = 5.4 * s;
-    const goUpInput = input.keys.forward || input.keys.jump || (input.moveVector && input.moveVector.y < -0.2);
+    const rawGoUpInput = input.keys.forward || input.keys.jump || (input.moveVector && input.moveVector.y < -0.2);
+    if (!rawGoUpInput) {
+      this._ignoreLadderUpUntilRelease = false;
+    }
+    const goUpInput = !this._ignoreLadderUpUntilRelease && rawGoUpInput;
     const goDownInput = input.keys.backward || (input.moveVector && input.moveVector.y > 0.2);
 
     if (this.ladderState === 'auto_up' && goDownInput) {
@@ -189,7 +196,7 @@ export class Player {
     const { s, xs, nearBottom, nearTop } = this._getLadderZoneInfo();
     this.ladderPrompt = nearBottom
       ? '[E] Climb Up Water-Tank Ladder (or W on rungs)'
-      : (nearTop ? '[E] Climb Down Ladder to Terrace' : null);
+      : (nearTop ? '[E] Climb Down Ladder (or walk into gap / Jump off roof)' : null);
 
     let effectiveYaw = yawOverride;
     if (effectiveYaw === null || effectiveYaw === undefined) {
@@ -197,7 +204,7 @@ export class Player {
       effectiveYaw = this._euler.y;
     }
 
-    // Enter ladder manually when facing rungs (-X) at bottom base and pressing forward (never hijack Space jump)
+    // Enter ladder manually when facing rungs (-X) at bottom base, OR stepping into top ladder gap (+X) from roof
     if (nearBottom && xs <= 16.05 && input.keys.forward) {
       const fwdX = -Math.sin(effectiveYaw);
       if (fwdX < -0.35) {
@@ -205,6 +212,19 @@ export class Player {
         this.isGrounded = false;
         this.velocityY = 0;
         this.feetElevation = Math.max(22.65 * s, this.feetElevation);
+        this._updateLadderState(dt, input, camera);
+        return;
+      }
+    } else if (nearTop && xs >= 13.55 && (input.keys.forward || input.keys.backward || (input.moveVector && Math.abs(input.moveVector.y) > 0.2))) {
+      const fwdX = -Math.sin(effectiveYaw);
+      const movingIntoGap = (input.keys.forward && fwdX > 0.25) || (input.keys.backward && fwdX < -0.25);
+      if (movingIntoGap) {
+        this.ladderState = 'dismounting_top';
+        this.ladderPhaseTimer = 0;
+        this._ladderDismountStartX = this.position.x;
+        this._ignoreLadderUpUntilRelease = true;
+        this.isGrounded = false;
+        this.velocityY = 0;
         this._updateLadderState(dt, input, camera);
         return;
       }

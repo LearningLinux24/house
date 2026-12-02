@@ -210,15 +210,7 @@ export const FIRST_FLOOR_DATA = {
     { id: 'TER-PAR-E', box: [49.250, 50.000, -0.750, 24.000, 22.500, 25.750], type: 'wall_ext' },
     { id: 'TER-PAR-S', box: [14.500, 49.250, -0.750,  0.000, 22.500, 25.750], type: 'wall_ext' },
 
-    // Invisible safety colliders above Terrace & Gym Roof parapets (prevents jump-over fall)
-    { id: 'TER-PAR-N-RAIL', box: [14.500, 49.250, 23.250, 24.000, 25.750, 31.000], type: 'railing_collider' },
-    { id: 'TER-PAR-E-RAIL', box: [49.250, 50.000, -0.750, 24.000, 25.750, 31.000], type: 'railing_collider' },
-    { id: 'TER-PAR-S-RAIL', box: [14.500, 49.250, -0.750,  0.000, 25.750, 31.000], type: 'railing_collider' },
-    { id: 'TER-STAIR-W-RAIL', box: [26.000, 26.375,  4.000, 11.375, 25.500, 30.000], type: 'railing_collider' },
-    { id: 'TER-STAIR-N-RAIL', box: [26.000, 30.000, 11.000, 11.375, 25.500, 30.000], type: 'railing_collider' },
-    { id: 'TER-STAIR-E-RAIL', box: [29.625, 30.000,  4.000, 11.375, 25.500, 30.000], type: 'railing_collider' },
-
-    // Terrace Stair Guard Railing Walls (protects open stair well on terrace)
+    // Terrace Stair Guard Railing Walls (waist-height stairwell perimeter on terrace)
     { id: 'TER-STAIR-W', box: [26.000, 26.375,  4.000, 11.375, 22.500, 25.500], type: 'wall_int' },
     { id: 'TER-STAIR-N', box: [26.000, 30.000, 11.000, 11.375, 22.500, 25.500], type: 'wall_int' },
     { id: 'TER-STAIR-E', box: [29.625, 30.000,  4.000, 11.375, 22.500, 25.500], type: 'wall_int' },
@@ -263,16 +255,12 @@ export const FIRST_FLOOR_DATA = {
     // Gym Room Roof Slab (Z = 31.50 to 32.00) covering entire room footprint
     { id: 'TER-GYM-ROOF', box: [-0.750, 14.750, -0.750, 24.000, 31.500, 32.000], type: 'slab' },
 
-    // Parapet around Gym Room Roof (1.5 ft raised lip + safety colliders split around Y=17.5..19.5 ladder entry)
+    // Parapet around Gym Room Roof (1.5 ft raised lip cleanly gapped around Y=17.2..19.8 ladder opening; freely jumpable)
     { id: 'TER-GYM-PAR-S', box: [-0.750,  0.000, -0.750, 24.000, 32.000, 33.500], type: 'wall_ext' },
-    { id: 'TER-GYM-PAR-N', box: [14.250, 14.750, -0.750, 24.000, 32.000, 33.500], type: 'wall_ext' },
+    { id: 'TER-GYM-PAR-N-S', box: [14.250, 14.750, -0.750, 17.200, 32.000, 33.500], type: 'wall_ext' },
+    { id: 'TER-GYM-PAR-N-N', box: [14.250, 14.750, 19.800, 24.000, 32.000, 33.500], type: 'wall_ext' },
     { id: 'TER-GYM-PAR-E', box: [-0.750, 14.750, -0.750,  0.000, 32.000, 33.500], type: 'wall_ext' },
     { id: 'TER-GYM-PAR-W', box: [-0.750, 14.750, 23.250, 24.000, 32.000, 33.500], type: 'wall_ext' },
-    { id: 'TER-GYM-PAR-S-RAIL', box: [-0.750,  0.000, -0.750, 24.000, 33.500, 38.000], type: 'railing_collider' },
-    { id: 'TER-GYM-PAR-E-RAIL', box: [-0.750, 14.750, -0.750,  0.000, 33.500, 38.000], type: 'railing_collider' },
-    { id: 'TER-GYM-PAR-W-RAIL', box: [-0.750, 14.750, 23.250, 24.000, 33.500, 38.000], type: 'railing_collider' },
-    { id: 'TER-GYM-PAR-N-RAIL-S', box: [14.250, 14.750, -0.750, 17.200, 33.500, 38.000], type: 'railing_collider' },
-    { id: 'TER-GYM-PAR-N-RAIL-N', box: [14.250, 14.750, 19.800, 24.000, 33.500, 38.000], type: 'railing_collider' },
 
     // Concrete Pedestal Base Pad for Rooftop Water Tank (Z = 32.00 to 32.60)
     { id: 'TER-TANK-PAD', box: [ 4.000,  9.500,  8.000, 13.500, 32.000, 32.600], type: 'plinth' }

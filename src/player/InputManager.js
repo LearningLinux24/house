@@ -121,6 +121,9 @@ export class InputManager {
       case 'KeyB':
         if (!e.repeat) this.emit('togglePostFX');
         break;
+      case 'KeyX':
+        if (!e.repeat) this.emit('toggleExterior');
+        break;
 
       // Floor Isolation Hotkeys (Dollhouse Overview)
       case 'Digit1':
