@@ -8,6 +8,7 @@ export class Player {
 
     this.position = new THREE.Vector3(spawnPoint.x, spawnPoint.elev, -spawnPoint.y_spec);
     this.feetElevation = spawnPoint.elev;
+    this.initialYaw = spawnPoint.yaw ?? 0;
     this.velocityY = 0;
     this.isGrounded = true;
 
@@ -16,6 +17,7 @@ export class Player {
     this.ladderPrompt = null;
     this.ladderPhaseTimer = 0;
     this._ladderDismountStartX = 0;
+    this._lastClimbDir = 1;
 
     // Reusable scratch objects to eliminate per-frame GC allocations
     this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -72,11 +74,13 @@ export class Player {
       return false;
     }
 
-    // Pressing E again while climbing toggles auto direction or steps off at base
-    if (this.ladderState === 'auto_up' || (this.ladderState === 'climbing' && this.feetElevation < 24.0 * s)) {
+    // Pressing E again while climbing toggles auto direction
+    if (this.ladderState === 'auto_up') {
       this.ladderState = 'auto_down';
     } else if (this.ladderState === 'auto_down') {
       this.ladderState = 'auto_up';
+    } else if (this.ladderState === 'climbing') {
+      this.ladderState = (this._lastClimbDir >= 0) ? 'auto_down' : 'auto_up';
     }
     return true;
   }
@@ -146,6 +150,7 @@ export class Player {
     else if (this.ladderState === 'auto_down') climbVel = -climbSpeed;
     else if (goUpInput) climbVel = climbSpeed;
     else if (goDownInput) climbVel = -climbSpeed;
+    if (climbVel !== 0) this._lastClimbDir = Math.sign(climbVel);
 
     this.feetElevation += climbVel * dt;
 
@@ -158,10 +163,10 @@ export class Player {
       return;
     }
 
-    // Reached bottom terrace floor -> dismount onto Terrace
+    // Reached bottom terrace floor -> dismount onto Terrace with clean 16.05*s clearance
     if (this.feetElevation <= terraceElev && climbVel < 0) {
       this.feetElevation = terraceElev;
-      this.position.x = terraceReleaseX;
+      this.position.x = 16.05 * s;
       this.position.z = ladderClimbZ;
       this.isGrounded = true;
       this.velocityY = 0;
@@ -192,10 +197,10 @@ export class Player {
       effectiveYaw = this._euler.y;
     }
 
-    // Allow manual walk-on onto ladder when pressing Forward toward rungs at base, or Jump at top rung opening
-    if (nearBottom && xs <= 15.85 && (input.keys.forward || input.keys.jump)) {
+    // Enter ladder manually when facing rungs (-X) at bottom base and pressing forward (never hijack Space jump)
+    if (nearBottom && xs <= 16.05 && input.keys.forward) {
       const fwdX = -Math.sin(effectiveYaw);
-      if (fwdX < -0.25 || input.keys.jump) {
+      if (fwdX < -0.35) {
         this.ladderState = 'climbing';
         this.isGrounded = false;
         this.velocityY = 0;
@@ -203,15 +208,6 @@ export class Player {
         this._updateLadderState(dt, input, camera);
         return;
       }
-    }
-    if (nearTop && xs >= 13.35 && input.keys.jump) {
-      this.ladderState = 'dismounting_top';
-      this.ladderPhaseTimer = 0;
-      this._ladderDismountStartX = this.position.x;
-      this.isGrounded = false;
-      this.velocityY = 0;
-      this._updateLadderState(dt, input, camera);
-      return;
     }
     const hasMoveVector = input.moveVector && (Math.abs(input.moveVector.x) > 0.05 || Math.abs(input.moveVector.y) > 0.05);
     const isMoving = hasMoveVector || input.keys.forward || input.keys.backward || input.keys.left || input.keys.right;
@@ -223,10 +219,18 @@ export class Player {
       this.isGrounded = false;
     }
 
-    // 2. Vertical air physics (gravity & velocity)
+    // 2. Vertical air physics (gravity, velocity & overhead slab/lintel clearance)
     if (!this.isGrounded) {
       this.velocityY -= this.config.gravity * dt;
       this.feetElevation += this.velocityY * dt;
+      if (this.velocityY > 0 && this.collision.getCeilingElevation) {
+        const ceilY = this.collision.getCeilingElevation(this.position.x, this.position.z, this.feetElevation, this.config.height);
+        const maxFeetY = ceilY - this.config.height;
+        if (this.feetElevation > maxFeetY) {
+          this.feetElevation = maxFeetY;
+          this.velocityY = 0;
+        }
+      }
     }
 
     // 3. Horizontal movement & wall collisions
@@ -258,42 +262,47 @@ export class Player {
           .addScaledVector(this._forward, -moveZ)
           .addScaledVector(this._right, moveX)
           .normalize();
-      }
 
-      const totalDist = speed * dt;
-      // Substepping: ensure each step moves less than player radius * 0.4 (~0.20 ft)
-      // to completely eliminate tunneling through thin closed doors and walls during fast sprint
-      const maxSubstepDist = this.config.radius * 0.40;
-      const steps = Math.min(6, Math.max(1, Math.ceil(totalDist / maxSubstepDist)));
-      const stepDt = dt / steps;
+        const totalDist = speed * dt;
+        const maxSubstepDist = this.config.radius * 0.40;
+        const steps = Math.min(6, Math.max(1, Math.ceil(totalDist / maxSubstepDist)));
+        const stepDt = dt / steps;
+        const maxStepUp = this.isGrounded
+          ? this.config.stepMaxHeight
+          : (0.6 * this.config.stepMaxHeight);
 
-      for (let sIdx = 0; sIdx < steps; sIdx++) {
-        const nextX = this.position.x + this._moveDir.x * speed * stepDt;
-        const nextZ = this.position.z + this._moveDir.z * speed * stepDt;
+        for (let sIdx = 0; sIdx < steps; sIdx++) {
+          const candX = this.position.x + this._moveDir.x * speed * stepDt;
+          const candZ = this.position.z + this._moveDir.z * speed * stepDt;
 
-        // Sample step elevation before confirming move
-        const targetFloorElev = this.collision.getFloorElevation(nextX, nextZ, this.feetElevation);
-        const elevDiff = targetFloorElev - this.feetElevation;
-
-        // Allow stepping up risers within stepMaxHeight when grounded or jumping
-        const canStep = this.isGrounded
-          ? (elevDiff <= this.config.stepMaxHeight)
-          : (elevDiff <= 0.6 * this.config.stepMaxHeight);
-
-        if (canStep) {
-          // Resolve horizontal wall collisions
+          // Resolve horizontal collisions first so oblique sliding along obstacles works cleanly
           const [cleanX, cleanZ] = this.collision.resolveWallCollisions(
-            nextX,
-            nextZ,
+            candX,
+            candZ,
             this.config.radius,
             this.feetElevation
           );
 
-          this.position.x = cleanX;
-          this.position.z = cleanZ;
-        } else {
-          // Stopped by vertical barrier higher than step clearance
-          break;
+          const targetFloorElev = this.collision.getFloorElevation(cleanX, cleanZ, this.feetElevation);
+          if (targetFloorElev - this.feetElevation <= maxStepUp) {
+            this.position.x = cleanX;
+            this.position.z = cleanZ;
+          } else {
+            // Try sliding along X and Z independently before stopping
+            const [slideX, slideXZ] = this.collision.resolveWallCollisions(candX, this.position.z, this.config.radius, this.feetElevation);
+            if (this.collision.getFloorElevation(slideX, slideXZ, this.feetElevation) - this.feetElevation <= maxStepUp) {
+              this.position.x = slideX;
+              this.position.z = slideXZ;
+            } else {
+              const [slideZX, slideZ] = this.collision.resolveWallCollisions(this.position.x, candZ, this.config.radius, this.feetElevation);
+              if (this.collision.getFloorElevation(slideZX, slideZ, this.feetElevation) - this.feetElevation <= maxStepUp) {
+                this.position.x = slideZX;
+                this.position.z = slideZ;
+              } else {
+                break;
+              }
+            }
+          }
         }
       }
     }
@@ -308,15 +317,13 @@ export class Player {
         this.velocityY = 0;
         this.isGrounded = true;
       }
+    } else if (this.feetElevation - surfaceElev > this.config.stepMaxHeight) {
+      // Check ledge drop BEFORE snapping so stepping off high ledges smoothly transitions to falling
+      this.isGrounded = false;
+      this.velocityY = 0;
     } else {
-      // Smooth elevation tracking on slopes and stairs
-      this.feetElevation += (surfaceElev - this.feetElevation) * this.config.groundSnapSpeed * dt;
-
-      // Detect walking off a high ledge
-      if (this.feetElevation - surfaceElev > this.config.stepMaxHeight) {
-        this.isGrounded = false;
-        this.velocityY = 0;
-      }
+      // Smooth elevation tracking on slopes and stairs with clamped snap alpha
+      this.feetElevation += (surfaceElev - this.feetElevation) * Math.min(1.0, this.config.groundSnapSpeed * dt);
     }
 
     // 5. Camera height is feet elevation + human eye height
@@ -324,6 +331,9 @@ export class Player {
   }
 
   teleport(x, y_spec, elev) {
+    this.ladderState = 'none';
+    this.ladderPrompt = null;
+    this.ladderPhaseTimer = 0;
     this.position.x = x;
     this.position.z = -y_spec;
     this.feetElevation = elev;

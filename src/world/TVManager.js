@@ -12,8 +12,22 @@ export class TVManager {
     this.isDirectHit = false;
     this.promptLabel = null;
     this.raycaster = new THREE.Raycaster();
+    this.raycaster.far = 12 * WORLD_SCALE;
     this.rootGroup = new THREE.Group();
     this.rootGroup.name = 'TVManager_Root';
+    this._mouse = new THREE.Vector2();
+    this._camDir = new THREE.Vector3();
+    this._tmpVec = new THREE.Vector3();
+    this._candidateMeshes = [];
+  }
+
+  _isVisibleInHierarchy(node) {
+    let cur = node;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
   }
 
   ensureAudioListener(camera) {
@@ -133,8 +147,8 @@ export class TVManager {
       // Dynamic dev server not available (e.g. static production deployment on Vercel)
     }
 
-    // 2. Fallback to static manifest.json (auto-generated during build)
-    if (!data || !data.hasVideo) {
+    // 2. Fallback to static manifest.json only if dynamic API failed/unavailable
+    if (!data) {
       try {
         const manifestRes = await fetch(`/videos/manifest.json?t=${Date.now()}`);
         if (manifestRes.ok) {
@@ -148,7 +162,7 @@ export class TVManager {
       }
     }
 
-    // 3. Fallback to direct known video paths for production safety
+    // 3. Fallback to direct known video paths only if both API and manifest failed
     if (!data) {
       const defaultFilename = (tv.floorKey === '1f') ? 'intro_m.mp4' : 'intro_r.mp4';
       data = {
@@ -170,13 +184,13 @@ export class TVManager {
       tv.videoFilename = data.latest.filename;
       tv.videoMtime = data.latest.mtimeMs;
 
-      // Initialize or update HTML5 video element
+      // Initialize HTML5 video element lazily without eager buffering
       if (!tv.video) {
         tv.video = document.createElement('video');
         tv.video.crossOrigin = 'anonymous';
         tv.video.loop = true;
         tv.video.playsInline = true;
-        tv.video.preload = 'auto';
+        tv.video.preload = 'none';
       }
 
       const fullSrc = window.location.origin + tv.videoUrl;
@@ -214,6 +228,11 @@ export class TVManager {
       tv.hasVideo = false;
       tv.videoUrl = null;
       tv.videoFilename = null;
+      if (tv.video) {
+        try { tv.video.pause(); } catch {}
+        tv.video.removeAttribute('src');
+        try { tv.video.load(); } catch {}
+      }
     }
   }
 
@@ -240,9 +259,6 @@ export class TVManager {
       const standbyLedMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
       const activeLedMat = new THREE.MeshBasicMaterial({ color: 0x00ff88 });
 
-      const nothingToPlayTexture = this.createNothingToPlayTexture(floorTitle, folderPath);
-      const nothingToPlayMaterial = new THREE.MeshBasicMaterial({ map: nothingToPlayTexture });
-
       // Hit collider box covering TV for reticle raycasting
       const hitGeo = new THREE.BoxGeometry(0.35 * s, 2.5 * s, 4.2 * s);
       const hitMat = new THREE.MeshBasicMaterial({ visible: false });
@@ -264,7 +280,7 @@ export class TVManager {
         offMaterial,
         standbyLedMat,
         activeLedMat,
-        nothingToPlayMaterial,
+        nothingToPlayMaterial: null,
         videoMaterial: null,
         videoTexture: null,
         video: null,
@@ -273,6 +289,8 @@ export class TVManager {
         videoUrl: null,
         videoFilename: null,
         isOn: false,
+        isToggling: false,
+        _lastVolume: null,
         worldCenter: new THREE.Vector3().copy(tvGroup.position)
       };
 
@@ -281,9 +299,6 @@ export class TVManager {
 
       this.interactiveMeshes.push(hitMesh, screenMesh);
       this.tvs.push(tvObj);
-
-      // Initial asynchronous folder scan
-      this.scanTVFolder(tvObj);
     });
 
     scene.add(this.rootGroup);
@@ -291,70 +306,81 @@ export class TVManager {
   }
 
   async toggleTV(tv, ui) {
-    if (!tv) return;
+    if (!tv || tv.isToggling) return;
+    tv.isToggling = true;
 
-    // Ensure Web Audio context is active on user click / key gesture
-    if (this.audioListener && this.audioListener.context && this.audioListener.context.state === 'suspended') {
-      try {
-        await this.audioListener.context.resume();
-      } catch {}
-    }
-
-    if (!tv.isOn) {
-      // ── Turn TV ON ──
-      // Re-scan folder before turning on to always pick up the latest .mp4
-      await this.scanTVFolder(tv);
-
-      if (tv.hasVideo && tv.video) {
-        tv.isOn = true;
-        tv.screenMesh.material = tv.videoMaterial;
-        tv.ledMesh.material = tv.activeLedMat;
-
+    try {
+      // Ensure Web Audio context is active on user click / key gesture
+      if (this.audioListener && this.audioListener.context && this.audioListener.context.state === 'suspended') {
         try {
-          await tv.video.play();
-        } catch (playErr) {
-          console.warn('[TVManager] Video play exception:', playErr.message);
-          // If browser policy blocked unmuted playback (common on mobile / unprimed audio), mute and retry
+          await this.audioListener.context.resume();
+        } catch {}
+      }
+
+      if (!tv.isOn) {
+        // ── Turn TV ON ──
+        // Re-scan folder lazily on power-on to pick up the latest .mp4
+        await this.scanTVFolder(tv);
+
+        if (tv.hasVideo && tv.video) {
+          tv.isOn = true;
+          tv.screenMesh.material = tv.videoMaterial;
+          tv.ledMesh.material = tv.activeLedMat;
+          tv.video.muted = false;
+          tv._lastVolume = null;
+
           try {
-            tv.video.muted = true;
             await tv.video.play();
-          } catch (retryErr) {
-            console.warn('[TVManager] Video playback completely blocked:', retryErr.message);
+          } catch (playErr) {
+            console.warn('[TVManager] Video play exception:', playErr.message);
+            // If browser policy blocked unmuted playback (common on mobile / unprimed audio), mute and retry
+            try {
+              tv.video.muted = true;
+              await tv.video.play();
+            } catch (retryErr) {
+              console.warn('[TVManager] Video playback completely blocked:', retryErr.message);
+            }
+          }
+
+          if (ui) {
+            const isResume = (tv.video.currentTime > 0.5);
+            ui.showToast(
+              isResume
+                ? `[TV] ${tv.name}: Resuming "${tv.videoFilename}"`
+                : `[TV] ${tv.name}: Playing "${tv.videoFilename}" in loop`
+            );
+          }
+        } else {
+          // No .mp4 video found: lazily create "Nothing to play" texture and show screen
+          if (!tv.nothingToPlayMaterial) {
+            const nothingToPlayTexture = this.createNothingToPlayTexture(tv.name, tv.folderPath);
+            tv.nothingToPlayMaterial = new THREE.MeshBasicMaterial({ map: nothingToPlayTexture });
+          }
+          tv.isOn = true;
+          tv.screenMesh.material = tv.nothingToPlayMaterial;
+          tv.ledMesh.material = tv.standbyLedMat;
+
+          if (ui) {
+            ui.showToast(`[TV] ${tv.name}: Nothing to play (Folder empty: /${tv.folderPath}/)`);
           }
         }
-
-        if (ui) {
-          const isResume = (tv.video.currentTime > 0.5);
-          ui.showToast(
-            isResume
-              ? `[TV] ${tv.name}: Resuming "${tv.videoFilename}"`
-              : `[TV] ${tv.name}: Playing "${tv.videoFilename}" in loop`
-          );
-        }
       } else {
-        // No .mp4 video found: show "Nothing to play" screen
-        tv.isOn = true;
-        tv.screenMesh.material = tv.nothingToPlayMaterial;
+        // ── Turn TV OFF ──
+        tv.isOn = false;
+        if (tv.video) {
+          try {
+            tv.video.pause();
+          } catch {}
+        }
+        tv.screenMesh.material = tv.offMaterial;
         tv.ledMesh.material = tv.standbyLedMat;
 
         if (ui) {
-          ui.showToast(`[TV] ${tv.name}: Nothing to play (Folder empty: /${tv.folderPath}/)`);
+          ui.showToast(`[TV] ${tv.name} turned off`);
         }
       }
-    } else {
-      // ── Turn TV OFF ──
-      tv.isOn = false;
-      if (tv.video) {
-        try {
-          tv.video.pause();
-        } catch {}
-      }
-      tv.screenMesh.material = tv.offMaterial;
-      tv.ledMesh.material = tv.standbyLedMat;
-
-      if (ui) {
-        ui.showToast(`[TV] ${tv.name} turned off`);
-      }
+    } finally {
+      tv.isToggling = false;
     }
   }
 
@@ -364,13 +390,15 @@ export class TVManager {
   }
 
   handleOrbitClick(event, camera, ui) {
-    const mouse = new THREE.Vector2(
+    this._mouse.set(
       (event.clientX / window.innerWidth) * 2 - 1,
       -(event.clientY / window.innerHeight) * 2 + 1
     );
-    this.raycaster.setFromCamera(mouse, camera);
+    this.raycaster.far = Infinity;
+    this.raycaster.setFromCamera(this._mouse, camera);
 
-    const activeMeshes = this.interactiveMeshes.filter(m => m.parent && m.parent.visible);
+    const activeMeshes = this.interactiveMeshes.filter(m => this._isVisibleInHierarchy(m));
+    if (activeMeshes.length === 0) return;
     const intersects = this.raycaster.intersectObjects(activeMeshes, true);
 
     if (intersects.length > 0) {
@@ -389,18 +417,17 @@ export class TVManager {
     if (playerPosition) {
       const isPlayerOnGF = playerPosition.y < 8.0 * s;
 
-      this.tvs.forEach(tv => {
-        if (!tv.sound || !tv.isOn) return;
+      for (let i = 0; i < this.tvs.length; i++) {
+        const tv = this.tvs[i];
+        if (!tv.sound || !tv.isOn || !tv.group.visible) continue;
 
         const isTvOnGF = (tv.floor === 'ground_floor');
-        if (isPlayerOnGF === isTvOnGF) {
-          // Same floor: full clear acoustic dynamics
-          tv.sound.setVolume(1.0);
-        } else {
-          // Different floor: volume heavily attenuated by concrete slab
-          tv.sound.setVolume(0.12);
+        const targetVol = (isPlayerOnGF === isTvOnGF) ? 1.0 : 0.12;
+        if (tv._lastVolume !== targetVol) {
+          tv.sound.setVolume(targetVol);
+          tv._lastVolume = targetVol;
         }
-      });
+      }
     }
 
     // 2. Reticle raycast targeting
@@ -410,7 +437,7 @@ export class TVManager {
         this.isDirectHit = false;
         this.targetedDistance = Infinity;
         this.promptLabel = null;
-        if (ui) ui.hideInteractionPrompt();
+        if (ui && showPrompt) ui.hideInteractionPrompt();
       }
       return;
     }
@@ -418,48 +445,51 @@ export class TVManager {
     const reach = 9.5 * s;
     const activeTVs = this.tvs.filter(tv => {
       if (!tv.group.visible) return false;
-      const d = playerPosition.distanceTo(tv.worldCenter);
-      return d <= reach;
+      return playerPosition.distanceTo(tv.worldCenter) <= reach;
     });
 
     let bestTV = null;
     let closestDist = Infinity;
     let isDirectHit = false;
 
-    this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
-    const candidateMeshes = [];
-    activeTVs.forEach(tv => {
-      candidateMeshes.push(tv.hitMesh, tv.screenMesh);
-    });
-
-    const intersects = this.raycaster.intersectObjects(candidateMeshes, false);
-
-    if (intersects.length > 0) {
-      let cur = intersects[0].object;
-      while (cur && !cur.userData?.tv) cur = cur.parent;
-      if (cur && cur.userData?.tv && intersects[0].distance <= reach) {
-        bestTV = cur.userData.tv;
-        closestDist = intersects[0].distance;
-        isDirectHit = true;
-      }
+    const candidateMeshes = this._candidateMeshes;
+    candidateMeshes.length = 0;
+    for (let i = 0; i < activeTVs.length; i++) {
+      candidateMeshes.push(activeTVs[i].hitMesh, activeTVs[i].screenMesh);
     }
 
-    // Angle fallback if looking directly at TV from close range
-    if (!bestTV && activeTVs.length > 0) {
-      const camDir = new THREE.Vector3();
-      camera.getWorldDirection(camDir);
+    if (candidateMeshes.length > 0) {
+      this.raycaster.far = 12 * s;
+      this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
+      const intersects = this.raycaster.intersectObjects(candidateMeshes, false);
 
-      activeTVs.forEach(tv => {
-        const toTv = new THREE.Vector3().subVectors(tv.worldCenter, camera.position);
-        const dist = toTv.length();
-        toTv.normalize();
-        const dot = camDir.dot(toTv);
-        if (dot > 0.90 && dist <= 7.0 * s && dist < closestDist) {
-          closestDist = dist;
-          bestTV = tv;
-          isDirectHit = false;
+      if (intersects.length > 0) {
+        let cur = intersects[0].object;
+        while (cur && !cur.userData?.tv) cur = cur.parent;
+        if (cur && cur.userData?.tv && intersects[0].distance <= reach) {
+          bestTV = cur.userData.tv;
+          closestDist = intersects[0].distance;
+          isDirectHit = true;
         }
-      });
+      }
+
+      // Angle fallback if looking directly at TV from close range
+      if (!bestTV) {
+        camera.getWorldDirection(this._camDir);
+
+        for (let i = 0; i < activeTVs.length; i++) {
+          const tv = activeTVs[i];
+          this._tmpVec.subVectors(tv.worldCenter, camera.position);
+          const dist = this._tmpVec.length();
+          if (dist > 0.0001) this._tmpVec.divideScalar(dist);
+          const dot = this._camDir.dot(this._tmpVec);
+          if (dot > 0.90 && dist <= 7.0 * s && dist < closestDist) {
+            closestDist = dist;
+            bestTV = tv;
+            isDirectHit = false;
+          }
+        }
+      }
     }
 
     this.targetedTV = bestTV;
@@ -482,6 +512,8 @@ export class TVManager {
     this.tvs.forEach(tv => {
       const isVisible = (filter === 'all') || (tv.floor === filter);
       tv.group.visible = isVisible;
+      if (tv.hitMesh) tv.hitMesh.visible = isVisible;
+      tv._lastVolume = null;
 
       if (!isVisible && tv.isOn) {
         // Automatically pause video and mute sound when its floor is hidden

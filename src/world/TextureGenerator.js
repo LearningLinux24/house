@@ -37,11 +37,11 @@ export class TextureGenerator {
     return { canvas, ctx, size };
   }
 
-  _toTexture(canvas, { isColor = true, clamp = false } = {}) {
+  _toTexture(canvas, { isColor = true, clamp = false, isBump = false } = {}) {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
     tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-    tex.anisotropy = this.maxAnisotropy;
+    tex.anisotropy = (isBump || clamp) ? 1 : this.maxAnisotropy;
     tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.needsUpdate = true;
     return tex;
@@ -230,7 +230,7 @@ export class TextureGenerator {
 
     for (let r = 0; r < rows; r++) {
       const shiftX = offsetAlternate && (r % 2 === 1) ? tileW * 0.5 : 0;
-      for (let c = -1; c <= cols; c++) {
+      for (let c = 0; c < cols; c++) {
         const x = c * tileW + shiftX + halfG;
         const y = r * tileH + halfG;
         const w = tileW - groutWidth;
@@ -240,46 +240,67 @@ export class TextureGenerator {
         const cr = clampByte(baseRGB[0] + dv);
         const cg = clampByte(baseRGB[1] + dv);
         const cb = clampByte(baseRGB[2] + dv);
-
-        ctxA.fillStyle = `rgb(${cr},${cg},${cb})`;
-        ctxA.fillRect(x, y, w, h);
-
-        // Soft tile bevel edge in albedo + bump
-        ctxA.strokeStyle = 'rgba(255,255,255,0.20)';
-        ctxA.lineWidth = 1.5;
-        ctxA.strokeRect(x + 1, y + 1, w - 2, h - 2);
-
         const tr = clampByte(tileRough + (rng() - 0.5) * 14);
-        ctxR.fillStyle = `rgb(${tr},${tr},${tr})`;
-        ctxR.fillRect(x, y, w, h);
+        const albFill = `rgb(${cr},${cg},${cb})`;
+        const roughFill = `rgb(${tr},${tr},${tr})`;
 
-        ctxB.fillStyle = 'rgb(205,205,205)';
-        ctxB.fillRect(x, y, w, h);
-        ctxB.strokeStyle = 'rgb(145,145,145)';
-        ctxB.lineWidth = 2;
-        ctxB.strokeRect(x + 1, y + 1, w - 2, h - 2);
-
-        // Veins confined inside tile
+        let veinCurves = null;
         if (veinColor && veins > 0) {
-          ctxA.save();
-          ctxA.beginPath();
-          ctxA.rect(x, y, w, h);
-          ctxA.clip();
-          ctxA.strokeStyle = veinColor;
-          for (let v = 0; v < veins / (rows * cols) + 2; v++) {
-            ctxA.lineWidth = 1 + rng() * 2.4;
-            ctxA.beginPath();
-            const sx = x + rng() * w;
-            const sy = y + rng() * h;
-            ctxA.moveTo(sx, sy);
-            ctxA.bezierCurveTo(
+          veinCurves = [];
+          const count = veins / (rows * cols) + 2;
+          for (let v = 0; v < count; v++) {
+            const lw = 1 + rng() * 2.4;
+            const sx = rng() * w;
+            const sy = rng() * h;
+            veinCurves.push([
+              lw, sx, sy,
               sx + (rng() - 0.5) * w, sy + (rng() - 0.5) * h,
               sx + (rng() - 0.5) * w, sy + (rng() - 0.5) * h,
-              x + rng() * w, y + rng() * h
-            );
-            ctxA.stroke();
+              rng() * w, rng() * h
+            ]);
           }
-          ctxA.restore();
+        }
+
+        const xOffsets = x + w > size ? [0, -size] : (x < 0 ? [0, size] : [0]);
+        for (const dx of xOffsets) {
+          const tx = x + dx;
+          ctxA.fillStyle = albFill;
+          ctxA.fillRect(tx, y, w, h);
+
+          // Soft tile bevel edge in albedo + bump
+          ctxA.strokeStyle = 'rgba(255,255,255,0.20)';
+          ctxA.lineWidth = 1.5;
+          ctxA.strokeRect(tx + 1, y + 1, w - 2, h - 2);
+
+          ctxR.fillStyle = roughFill;
+          ctxR.fillRect(tx, y, w, h);
+
+          ctxB.fillStyle = 'rgb(205,205,205)';
+          ctxB.fillRect(tx, y, w, h);
+          ctxB.strokeStyle = 'rgb(145,145,145)';
+          ctxB.lineWidth = 2;
+          ctxB.strokeRect(tx + 1, y + 1, w - 2, h - 2);
+
+          // Veins confined inside tile
+          if (veinCurves) {
+            ctxA.save();
+            ctxA.beginPath();
+            ctxA.rect(tx, y, w, h);
+            ctxA.clip();
+            ctxA.strokeStyle = veinColor;
+            for (const vc of veinCurves) {
+              ctxA.lineWidth = vc[0];
+              ctxA.beginPath();
+              ctxA.moveTo(tx + vc[1], y + vc[2]);
+              ctxA.bezierCurveTo(
+                tx + vc[3], y + vc[4],
+                tx + vc[5], y + vc[6],
+                tx + vc[7], y + vc[8]
+              );
+              ctxA.stroke();
+            }
+            ctxA.restore();
+          }
         }
       }
     }
@@ -300,7 +321,7 @@ export class TextureGenerator {
     return {
       map: this._toTexture(cAlb, { isColor: true }),
       roughnessMap: this._toTexture(cRough, { isColor: false }),
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 
@@ -368,16 +389,33 @@ export class TextureGenerator {
     for (let i = 0; i < 28; i++) {
       ctxA.strokeStyle = veinRGBs[i % veinRGBs.length];
       ctxA.lineWidth = 1.0 + rng() * 3.2;
-      ctxA.beginPath();
       let x = rng() * size;
       let y = rng() * size;
-      ctxA.moveTo(x, y);
+      const pts = [[x, y]];
+      let minX = x, maxX = x, minY = y, maxY = y;
       for (let s = 0; s < 4; s++) {
         x += (rng() - 0.35) * 140;
         y += (rng() - 0.5) * 120;
-        ctxA.lineTo(x, y);
+        pts.push([x, y]);
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
       }
-      ctxA.stroke();
+      const oxList = [0];
+      if (minX < 0) oxList.push(size);
+      if (maxX > size) oxList.push(-size);
+      const oyList = [0];
+      if (minY < 0) oyList.push(size);
+      if (maxY > size) oyList.push(-size);
+      for (const ox of oxList) {
+        for (const oy of oyList) {
+          ctxA.beginPath();
+          ctxA.moveTo(pts[0][0] + ox, pts[0][1] + oy);
+          for (let s = 1; s < pts.length; s++) {
+            ctxA.lineTo(pts[s][0] + ox, pts[s][1] + oy);
+          }
+          ctxA.stroke();
+        }
+      }
     }
 
     // Fine Makrana block seams
@@ -397,7 +435,7 @@ export class TextureGenerator {
     return {
       map: this._toTexture(cAlb, { isColor: true }),
       roughnessMap: this._toTexture(cRough, { isColor: false }),
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 
@@ -411,24 +449,40 @@ export class TextureGenerator {
     ctxR.fillStyle = 'rgb(34,34,34)';
     ctxR.fillRect(0, 0, size, size);
 
+    const imgA = ctxA.getImageData(0, 0, size, size);
+    const imgR = ctxR.getImageData(0, 0, size, size);
+    const dA = imgA.data;
+    const dR = imgR.data;
+    const mask = size - 1;
+
     for (let i = 0; i < 4200; i++) {
-      const x = rng() * size;
-      const y = rng() * size;
-      const r = 0.6 + rng() * 1.4;
+      const px0 = Math.floor(rng() * size);
+      const py0 = Math.floor(rng() * size);
+      const span = rng() > 0.5 ? 2 : 1;
       const pick = rng();
+      let sr, sg, sb, alpha, rv;
       if (pick < 0.14) {
-        ctxA.fillStyle = 'rgba(196, 164, 96, 0.55)'; // Galaxy gold fleck
-        ctxR.fillStyle = 'rgb(12,12,12)';
+        sr = 196; sg = 164; sb = 96; alpha = 0.55; rv = 12;
       } else if (pick < 0.45) {
-        ctxA.fillStyle = 'rgba(130, 134, 140, 0.35)'; // Silver crystal speck
-        ctxR.fillStyle = 'rgb(20,20,20)';
+        sr = 130; sg = 134; sb = 140; alpha = 0.35; rv = 20;
       } else {
-        ctxA.fillStyle = 'rgba(42, 44, 48, 0.45)';
-        ctxR.fillStyle = 'rgb(45,45,45)';
+        sr = 42; sg = 44; sb = 48; alpha = 0.45; rv = 45;
       }
-      ctxA.fillRect(x, y, r, r);
-      ctxR.fillRect(x, y, r, r);
+      const inv = 1 - alpha;
+      for (let dy = 0; dy < span; dy++) {
+        const y = (py0 + dy) & mask;
+        for (let dx = 0; dx < span; dx++) {
+          const x = (px0 + dx) & mask;
+          const idx = (y * size + x) * 4;
+          dA[idx] = Math.round(dA[idx] * inv + sr * alpha);
+          dA[idx + 1] = Math.round(dA[idx + 1] * inv + sg * alpha);
+          dA[idx + 2] = Math.round(dA[idx + 2] * inv + sb * alpha);
+          dR[idx] = rv; dR[idx + 1] = rv; dR[idx + 2] = rv;
+        }
+      }
     }
+    ctxA.putImageData(imgA, 0, 0);
+    ctxR.putImageData(imgR, 0, 0);
 
     return {
       map: this._toTexture(cAlb, { isColor: true }),
@@ -457,21 +511,42 @@ export class TextureGenerator {
       const rad = 10 + rng() * 28;
       const dv = Math.round((rng() - 0.5) * grain);
       ctxA.fillStyle = `rgba(${clampByte(baseRGB[0] + dv)},${clampByte(baseRGB[1] + dv)},${clampByte(baseRGB[2] + dv)},0.14)`;
-      ctxA.beginPath(); ctxA.arc(x, y, rad, 0, Math.PI * 2); ctxA.fill();
+      const oxList = [0];
+      if (x - rad < 0) oxList.push(size);
+      if (x + rad > size) oxList.push(-size);
+      const oyList = [0];
+      if (y - rad < 0) oyList.push(size);
+      if (y + rad > size) oyList.push(-size);
+      for (const ox of oxList) {
+        for (const oy of oyList) {
+          ctxA.beginPath(); ctxA.arc(x + ox, y + oy, rad, 0, Math.PI * 2); ctxA.fill();
+        }
+      }
     }
 
+    const imgB = ctxB.getImageData(0, 0, size, size);
+    const dB = imgB.data;
+    const mask = size - 1;
     for (let i = 0; i < 5000; i++) {
-      const x = rng() * size;
-      const y = rng() * size;
+      const px0 = Math.floor(rng() * size);
+      const py0 = Math.floor(rng() * size);
       const shade = rng() > 0.5 ? 168 : 96;
-      ctxB.fillStyle = `rgba(${shade},${shade},${shade},0.35)`;
-      ctxB.fillRect(x, y, 1.5, 1.5);
+      const blended = Math.round(132 * 0.65 + shade * 0.35);
+      for (let dy = 0; dy < 2; dy++) {
+        const py = (py0 + dy) & mask;
+        for (let dx = 0; dx < 2; dx++) {
+          const px = (px0 + dx) & mask;
+          const idx = (py * size + px) * 4;
+          dB[idx] = blended; dB[idx + 1] = blended; dB[idx + 2] = blended;
+        }
+      }
     }
+    ctxB.putImageData(imgB, 0, 0);
 
     return {
       map: this._toTexture(cAlb, { isColor: true }),
       roughnessMap: this._toTexture(cRough, { isColor: false }),
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 
@@ -514,7 +589,7 @@ export class TextureGenerator {
     return {
       map: this._toTexture(cAlb, { isColor: true }),
       roughnessMap: this._toTexture(cRough, { isColor: false }),
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 
@@ -545,7 +620,7 @@ export class TextureGenerator {
     return {
       map: this._toTexture(cAlb, { isColor: true }),
       roughnessMap: null,
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 
@@ -608,7 +683,7 @@ export class TextureGenerator {
     return {
       map: this._toTexture(cAlb, { isColor: true }),
       roughnessMap: null,
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 
@@ -662,7 +737,7 @@ export class TextureGenerator {
     return {
       map: this._toTexture(cAlb, { isColor: true, clamp: true }),
       roughnessMap: null,
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 
@@ -727,25 +802,35 @@ export class TextureGenerator {
       const r = clampByte(45 + rng() * 36);
       const b = clampByte(25 + rng() * 24);
       const len = 3 + rng() * 6;
+      const dx = (rng() - 0.5) * 4;
+      const bh = clampByte(150 + rng() * 80);
+
       ctxA.strokeStyle = `rgba(${r},${g},${b},0.65)`;
       ctxA.lineWidth = 1.2;
-      ctxA.beginPath();
-      ctxA.moveTo(x, y);
-      ctxA.lineTo(x + (rng() - 0.5) * 4, y - len);
-      ctxA.stroke();
-
-      const bh = clampByte(150 + rng() * 80);
       ctxB.strokeStyle = `rgb(${bh},${bh},${bh})`;
-      ctxB.beginPath();
-      ctxB.moveTo(x, y);
-      ctxB.lineTo(x + (rng() - 0.5) * 4, y - len);
-      ctxB.stroke();
+      ctxB.lineWidth = 1.2;
+
+      const oxList = x + dx < 0 ? [0, size] : (x + dx > size ? [0, -size] : [0]);
+      const oyList = y - len < 0 ? [0, size] : [0];
+      for (const ox of oxList) {
+        for (const oy of oyList) {
+          ctxA.beginPath();
+          ctxA.moveTo(x + ox, y + oy);
+          ctxA.lineTo(x + dx + ox, y - len + oy);
+          ctxA.stroke();
+
+          ctxB.beginPath();
+          ctxB.moveTo(x + ox, y + oy);
+          ctxB.lineTo(x + dx + ox, y - len + oy);
+          ctxB.stroke();
+        }
+      }
     }
 
     return {
       map: this._toTexture(cAlb, { isColor: true }),
       roughnessMap: null,
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 
@@ -800,7 +885,7 @@ export class TextureGenerator {
     return {
       map: this._toTexture(cAlb, { isColor: true }),
       roughnessMap: null,
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 
@@ -822,22 +907,28 @@ export class TextureGenerator {
 
     for (let r = 0; r < rows; r++) {
       const off = (r % 2) * (w * 0.5);
-      for (let c = -1; c <= cols; c++) {
+      for (let c = 0; c < cols; c++) {
         const x = c * w + off + 3;
         const y = r * h + 3;
+        const bw = w - 6;
+        const bh = h - 6;
         const col = palette[Math.floor(rng() * palette.length)];
         const dv = Math.round((rng() - 0.5) * 14);
-        ctxA.fillStyle = `rgb(${clampByte(col[0] + dv)},${clampByte(col[1] + dv)},${clampByte(col[2] + dv)})`;
-        ctxA.fillRect(x, y, w - 6, h - 6);
-        ctxB.fillStyle = 'rgb(200,200,200)';
-        ctxB.fillRect(x, y, w - 6, h - 6);
+        const fill = `rgb(${clampByte(col[0] + dv)},${clampByte(col[1] + dv)},${clampByte(col[2] + dv)})`;
+        const xOffsets = x + bw > size ? [0, -size] : (x < 0 ? [0, size] : [0]);
+        for (const dx of xOffsets) {
+          ctxA.fillStyle = fill;
+          ctxA.fillRect(x + dx, y, bw, bh);
+          ctxB.fillStyle = 'rgb(200,200,200)';
+          ctxB.fillRect(x + dx, y, bw, bh);
+        }
       }
     }
 
     return {
       map: this._toTexture(cAlb, { isColor: true }),
       roughnessMap: null,
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 
@@ -854,7 +945,7 @@ export class TextureGenerator {
     return {
       map: null,
       roughnessMap: null,
-      bumpMap: this._toTexture(cBump, { isColor: false })
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
     };
   }
 

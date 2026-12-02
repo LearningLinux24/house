@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { WORLD_SCALE } from '../config/constants.js';
+import { mergeGroupByMaterial } from './GeometryBatcher.js';
 
 /**
  * Environment & Plot Exterior Builder
@@ -85,6 +86,7 @@ export class Environment {
       wire: new THREE.LineBasicMaterial({ color: 0x1e293b }),
       lampHousing: new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 }),
       lampGlow: new THREE.MeshBasicMaterial({ color: 0xfff3d4 }),
+      transformerTank: new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.4 }),
       signboardBlue: new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4, metalness: 0.2 }),
       signboardFrame: new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 }),
       treeTrunk: new THREE.MeshStandardMaterial({ color: 0x4a3728, roughness: 0.92 }),
@@ -213,6 +215,19 @@ export class Environment {
       roughness: 0.78
     });
 
+    // Apply continuous world-space UVs so paver cobble scale & alignment stay uniform across zones
+    const applyWorldPlaneUVs = (geo, centerX, centerZ) => {
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      const invRepeat = 1 / (4 * s);
+      for (let i = 0; i < pos.count; i++) {
+        const wx = centerX + pos.getX(i);
+        const wz = centerZ - pos.getY(i);
+        uv.setXY(i, wx * invRepeat, -wz * invRepeat);
+      }
+      uv.needsUpdate = true;
+    };
+
     // Driveway apron outside G2 threshold (Z = +0.55s to +4.0s, keeps closed G2 clear)
     const garageApronGeo = new THREE.PlaneGeometry(11.0 * s, 3.45 * s);
     const garageApron = new THREE.Mesh(garageApronGeo, this.mats.asphalt);
@@ -223,20 +238,25 @@ export class Environment {
 
     // Entrance Plaza at D7 Stairs (ST-EXT-S1..S3 sit at X = 27.25..33.0, Z = +0.75..+3.00)
     const d7PlazaGeo = new THREE.PlaneGeometry(8.5 * s, 3.4 * s);
+    applyWorldPlaneUVs(d7PlazaGeo, 30.125 * s, 1.70 * s);
     const d7Plaza = new THREE.Mesh(d7PlazaGeo, paverMat);
     d7Plaza.rotation.x = -Math.PI / 2;
     d7Plaza.position.set(30.125 * s, 0.009 * s, 1.70 * s);
     d7Plaza.receiveShadow = true;
     roadGroup.add(d7Plaza);
 
-    // Pedestrian Gate G1 Walkway (G1 opens West toward -X from X = -0.375, Z = -7.5..0)
-    const g1WalkWest = new THREE.Mesh(new THREE.PlaneGeometry(13.6 * s, 7.6 * s), paverMat);
+    // Pedestrian Gate G1 Walkway (Z in [-7.55*s, 0.00*s], cleanly abuts g1WalkSouth without Z-overlap)
+    const g1WestGeo = new THREE.PlaneGeometry(13.6 * s, 7.55 * s);
+    applyWorldPlaneUVs(g1WestGeo, -7.175 * s, -3.775 * s);
+    const g1WalkWest = new THREE.Mesh(g1WestGeo, paverMat);
     g1WalkWest.rotation.x = -Math.PI / 2;
-    g1WalkWest.position.set(-7.175 * s, 0.009 * s, -3.75 * s);
+    g1WalkWest.position.set(-7.175 * s, 0.009 * s, -3.775 * s);
     g1WalkWest.receiveShadow = true;
     roadGroup.add(g1WalkWest);
 
-    const g1WalkSouth = new THREE.Mesh(new THREE.PlaneGeometry(14.5 * s, 3.2 * s), paverMat);
+    const g1SouthGeo = new THREE.PlaneGeometry(14.5 * s, 3.2 * s);
+    applyWorldPlaneUVs(g1SouthGeo, -6.75 * s, 1.60 * s);
+    const g1WalkSouth = new THREE.Mesh(g1SouthGeo, paverMat);
     g1WalkSouth.rotation.x = -Math.PI / 2;
     g1WalkSouth.position.set(-6.75 * s, 0.009 * s, 1.60 * s);
     g1WalkSouth.receiveShadow = true;
@@ -425,12 +445,17 @@ export class Environment {
       curb.receiveShadow = true;
       roadGroup.add(curb);
     };
-    addCurb(-120, -14.0);
+    addCurb(-120, -35.0);
     addCurb(0.5, 25.8);
     addCurb(34.5, 36.4);
     addCurb(47.6, 71.0);
 
+    mergeGroupByMaterial(roadGroup);
     this.rootGroup.add(roadGroup);
+  }
+
+  _inNearShadowZone(wx, wz, s) {
+    return wx >= -42 * s && wx <= 86 * s && wz >= -60 * s && wz <= 40 * s;
   }
 
   initColonyDemarcations(s) {
@@ -472,7 +497,7 @@ export class Environment {
       peg.position.set(px, 0.70 * s, pz);
 
       const body = new THREE.Mesh(pegBodyGeo, this.mats.pegWhite);
-      body.castShadow = true;
+      body.castShadow = this._inNearShadowZone(px, pz, s);
       body.receiveShadow = true;
       peg.add(body);
 
@@ -505,7 +530,7 @@ export class Environment {
       const wGeo = new THREE.BoxGeometry(wLenX, wH, wLenZ);
       const wMesh = new THREE.Mesh(wGeo, wMat);
       wMesh.position.set(wx, wH / 2, wz);
-      wMesh.castShadow = true;
+      wMesh.castShadow = this._inNearShadowZone(wx, wz, s);
       wMesh.receiveShadow = true;
       demGroup.add(wMesh);
     });
@@ -523,11 +548,12 @@ export class Environment {
       const mGeo = new THREE.ConeGeometry(radius, height, 16);
       const mMesh = new THREE.Mesh(mGeo, mMat);
       mMesh.position.set(mx, height / 2, mz);
-      mMesh.castShadow = true;
+      mMesh.castShadow = this._inNearShadowZone(mx, mz, s);
       mMesh.receiveShadow = true;
       demGroup.add(mMesh);
     });
 
+    mergeGroupByMaterial(demGroup);
     this.rootGroup.add(demGroup);
   }
 
@@ -579,7 +605,7 @@ export class Environment {
 
       // RCC Pole Shaft
       const shaft = new THREE.Mesh(poleGeo, this.mats.poleConcrete);
-      shaft.castShadow = true;
+      shaft.castShadow = this._inNearShadowZone(px, pz, s);
       shaft.receiveShadow = true;
       pole.add(shaft);
 
@@ -641,7 +667,7 @@ export class Environment {
     [-2.5 * s, 2.5 * s].forEach(px => {
       const tPole = new THREE.Mesh(new THREE.BoxGeometry(0.8 * s, 22.0 * s, 0.8 * s), this.mats.poleConcrete);
       tPole.position.set(px, 11.0 * s, 0);
-      tPole.castShadow = true;
+      tPole.castShadow = false;
       transGroup.add(tPole);
     });
 
@@ -653,9 +679,9 @@ export class Environment {
 
     // Main 100kVA Transformer Tank Box
     const tankGeo = new THREE.BoxGeometry(3.5 * s, 4.2 * s, 2.8 * s);
-    const tank = new THREE.Mesh(tankGeo, new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.4 }));
+    const tank = new THREE.Mesh(tankGeo, this.mats.transformerTank);
     tank.position.set(0, 12.2 * s, 0);
-    tank.castShadow = true;
+    tank.castShadow = false;
     transGroup.add(tank);
 
     // Radiator Cooling Fins
@@ -686,7 +712,7 @@ export class Environment {
     [-3.0 * s, 3.0 * s].forEach(px => {
       const sPost = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * s, 0.12 * s, 9.0 * s, 8), this.mats.signboardFrame);
       sPost.position.set(px, 4.5 * s, 0);
-      sPost.castShadow = true;
+      sPost.castShadow = false;
       signGroup.add(sPost);
     });
 
@@ -694,7 +720,7 @@ export class Environment {
     const boardGeo = new THREE.BoxGeometry(7.2 * s, 3.6 * s, 0.15 * s);
     const board = new THREE.Mesh(boardGeo, this.mats.signboardBlue);
     board.position.set(0, 6.8 * s, 0);
-    board.castShadow = true;
+    board.castShadow = false;
     signGroup.add(board);
 
     // White Header Strip & Text Placeholder
@@ -721,23 +747,24 @@ export class Environment {
     treeCoords.forEach(([tx, tz], idx) => {
       const tree = new THREE.Group();
       tree.position.set(tx, 0, tz);
+      const castTreeShadow = this._inNearShadowZone(tx, tz, s);
 
       // Trunk
       const trunk = new THREE.Mesh(trunkGeo, this.mats.treeTrunk);
       trunk.position.y = 4.25 * s;
-      trunk.castShadow = true;
+      trunk.castShadow = castTreeShadow;
       trunk.receiveShadow = true;
       tree.add(trunk);
 
       // Organic Foliage Canopy (Double Spheres)
       const canopy1 = new THREE.Mesh(canopyGeo1, this.mats.foliageGreen);
       canopy1.position.set(0, 8.8 * s, 0);
-      canopy1.castShadow = true;
+      canopy1.castShadow = castTreeShadow;
       tree.add(canopy1);
 
       const canopy2 = new THREE.Mesh(canopyGeo2, this.mats.foliageGreen);
       canopy2.position.set(0.8 * s, 10.5 * s, -0.6 * s);
-      canopy2.castShadow = true;
+      canopy2.castShadow = castTreeShadow;
       tree.add(canopy2);
 
       infraGroup.add(tree);
@@ -757,6 +784,7 @@ export class Environment {
       infraGroup.add(shrub);
     }
 
+    mergeGroupByMaterial(infraGroup);
     this.rootGroup.add(infraGroup);
   }
 }

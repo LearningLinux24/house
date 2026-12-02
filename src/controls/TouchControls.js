@@ -11,11 +11,9 @@
 
 export function checkIsTouchDevice() {
   if (typeof window === 'undefined') return false;
-  return (
-    'ontouchstart' in window ||
-    (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) ||
-    window.matchMedia('(pointer: coarse)').matches
-  );
+  const hasCoarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const hasTouchHardware = 'ontouchstart' in window || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0);
+  return !!(hasCoarsePointer && hasTouchHardware);
 }
 
 export class TouchControls {
@@ -52,18 +50,27 @@ export class TouchControls {
     this.btnView = null;
     this.btnPOV = null;
     this.btnMap = null;
+    this.btnInteractLabel = null;
+    this._boundListeners = [];
 
     if (this.isTouchDevice) {
       this.init();
     }
   }
 
+  _addManagedListener(target, type, fn, options) {
+    if (!target) return;
+    target.addEventListener(type, fn, options);
+    this._boundListeners.push({ target, type, fn, options });
+  }
+
   init() {
     this.buildDOM();
     this.bindEvents();
     this.checkOrientation();
-    window.addEventListener('resize', () => this.checkOrientation());
-    window.addEventListener('orientationchange', () => this.checkOrientation());
+    const onOrientCheck = () => this.checkOrientation();
+    this._addManagedListener(window, 'resize', onOrientCheck);
+    this._addManagedListener(window, 'orientationchange', onOrientCheck);
   }
 
   buildDOM() {
@@ -145,12 +152,15 @@ export class TouchControls {
     this.joystickKnob = document.getElementById('touch-joystick-knob');
     this.lookZone = document.getElementById('touch-look-zone');
     this.btnInteract = document.getElementById('btn-touch-interact');
+    this.btnInteractLabel = document.getElementById('btn-interact-label');
     this.btnJump = document.getElementById('btn-touch-jump');
     this.btnSprint = document.getElementById('btn-touch-sprint');
     this.btnView = document.getElementById('btn-touch-view');
     this.btnPOV = document.getElementById('btn-touch-pov');
     this.btnMap = document.getElementById('btn-touch-map');
     this.landscapeOverlay = document.getElementById('landscape-enforce-overlay');
+    this._lastInteractText = 'INTERACT';
+    this._lastInteractHighlight = false;
 
     // Adapt Start Screen copy for mobile touch
     const startBtn = document.getElementById('btn-start');
@@ -185,7 +195,7 @@ export class TouchControls {
       this.updateJoystick(touch.clientX, touch.clientY);
     }, { passive: false });
 
-    window.addEventListener('touchmove', (e) => {
+    this._addManagedListener(window, 'touchmove', (e) => {
       for (let i = 0; i < e.changedTouches.length; i++) {
         const touch = e.changedTouches[i];
         if (touch.identifier === this.joystickTouchId) {
@@ -219,8 +229,8 @@ export class TouchControls {
       }
     };
 
-    window.addEventListener('touchend', handleJoystickEnd, { passive: false });
-    window.addEventListener('touchcancel', handleJoystickEnd, { passive: false });
+    this._addManagedListener(window, 'touchend', handleJoystickEnd, { passive: false });
+    this._addManagedListener(window, 'touchcancel', handleJoystickEnd, { passive: false });
 
     // ── 2. CAMERA LOOK SWIPE (Right Zone) ───────────────────────────────────
     this.lookZone.addEventListener('touchstart', (e) => {
@@ -254,8 +264,8 @@ export class TouchControls {
       }
     };
 
-    window.addEventListener('touchend', handleLookEnd, { passive: false });
-    window.addEventListener('touchcancel', handleLookEnd, { passive: false });
+    this._addManagedListener(window, 'touchend', handleLookEnd, { passive: false });
+    this._addManagedListener(window, 'touchcancel', handleLookEnd, { passive: false });
 
     // ── 3. BUTTON HANDLERS ──────────────────────────────────────────────────
     // Interact Button
@@ -278,6 +288,7 @@ export class TouchControls {
     };
     this.btnJump.addEventListener('touchstart', triggerJumpStart, { passive: false });
     this.btnJump.addEventListener('touchend', triggerJumpEnd, { passive: false });
+    this.btnJump.addEventListener('touchcancel', triggerJumpEnd, { passive: false });
     this.btnJump.addEventListener('mousedown', triggerJumpStart);
     this.btnJump.addEventListener('mouseup', triggerJumpEnd);
 
@@ -321,18 +332,32 @@ export class TouchControls {
       }
     });
 
-    // Tap on landscape overlay or touch screen to enter fullscreen
+    // Tap on landscape overlay to enter fullscreen
     if (this.landscapeOverlay) {
       this.landscapeOverlay.addEventListener('click', () => this.requestFullscreenMode());
       this.landscapeOverlay.addEventListener('touchend', () => this.requestFullscreenMode());
     }
+  }
 
-    window.addEventListener('touchend', () => {
-      const isLandscape = window.innerWidth > window.innerHeight;
-      if (isLandscape) {
-        this.requestFullscreenMode();
+  setOrbitMode(isOrbit) {
+    if (!this.isTouchDevice) return;
+    const pe = isOrbit ? 'none' : '';
+    if (this.joystickZone) this.joystickZone.style.pointerEvents = pe;
+    if (this.lookZone) this.lookZone.style.pointerEvents = pe;
+    if (isOrbit) {
+      this.joystickTouchId = null;
+      this.lookTouchId = null;
+      this.joystickVector = { x: 0, y: 0 };
+      if (this.joystickBase) this.joystickBase.classList.remove('active');
+      if (this.joystickKnob) this.joystickKnob.style.transform = 'translate(-50%, -50%)';
+      if (this.engine.input) {
+        this.engine.input.moveVector = { x: 0, y: 0 };
+        this.engine.input.keys.forward = false;
+        this.engine.input.keys.backward = false;
+        this.engine.input.keys.left = false;
+        this.engine.input.keys.right = false;
       }
-    }, { passive: true });
+    }
   }
 
   updateJoystick(clientX, clientY) {
@@ -385,20 +410,28 @@ export class TouchControls {
   update(delta, activeInteractCandidate) {
     if (!this.isTouchDevice) return;
 
-    // Update interact button status and prompt text
+    // Update interact button status and prompt text (dirty-checked)
     if (activeInteractCandidate && activeInteractCandidate.prompt) {
-      this.btnInteract.classList.add('highlight');
-      const label = document.getElementById('btn-interact-label');
-      if (label) {
-        // Truncate or clean prompt for touch button display
-        let cleanText = activeInteractCandidate.prompt.replace(/\[E\]/g, '').trim();
-        if (cleanText.length > 14) cleanText = cleanText.substring(0, 14);
-        label.textContent = cleanText || 'INTERACT';
+      if (!this._lastInteractHighlight) {
+        this._lastInteractHighlight = true;
+        this.btnInteract.classList.add('highlight');
+      }
+      let cleanText = activeInteractCandidate.prompt.replace(/\[[^\]]*\]/g, '').trim();
+      if (cleanText.length > 14) cleanText = cleanText.substring(0, 14);
+      const nextText = cleanText || 'INTERACT';
+      if (this.btnInteractLabel && this._lastInteractText !== nextText) {
+        this._lastInteractText = nextText;
+        this.btnInteractLabel.textContent = nextText;
       }
     } else {
-      this.btnInteract.classList.remove('highlight');
-      const label = document.getElementById('btn-interact-label');
-      if (label) label.textContent = 'INTERACT';
+      if (this._lastInteractHighlight) {
+        this._lastInteractHighlight = false;
+        this.btnInteract.classList.remove('highlight');
+      }
+      if (this.btnInteractLabel && this._lastInteractText !== 'INTERACT') {
+        this._lastInteractText = 'INTERACT';
+        this.btnInteractLabel.textContent = 'INTERACT';
+      }
     }
   }
 
@@ -421,9 +454,6 @@ export class TouchControls {
         if (this.lookZone) this.lookZone.style.display = 'block';
         const actionBar = document.getElementById('mobile-action-bar');
         if (actionBar) actionBar.style.display = 'flex';
-
-        // Automatically switch to fullscreen mode when in landscape
-        this.requestFullscreenMode();
       }
     }
   }
@@ -464,6 +494,13 @@ export class TouchControls {
   }
 
   destroy() {
+    if (this._boundListeners) {
+      for (let i = 0; i < this._boundListeners.length; i++) {
+        const { target, type, fn, options } = this._boundListeners[i];
+        target.removeEventListener(type, fn, options);
+      }
+      this._boundListeners.length = 0;
+    }
     if (this.container && this.container.parentNode) {
       this.container.parentNode.removeChild(this.container);
     }

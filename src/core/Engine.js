@@ -20,6 +20,7 @@ import { PlayerAvatar } from '../player/PlayerAvatar.js';
 import { CameraController } from '../camera/CameraController.js';
 import { UIManager } from '../ui/UIManager.js';
 import { TouchControls, checkIsTouchDevice } from '../controls/TouchControls.js';
+import { WORLD_SCALE } from '../config/constants.js';
 
 import {
   FLOORS,
@@ -29,6 +30,7 @@ import {
   getAllColliders,
   getAllTeleports,
   getAllZones,
+  getAllSlabs,
   getSpawnPoint
 } from '../data/index.js';
 
@@ -82,7 +84,7 @@ export class Engine {
     // 7. Physics & Wall Collisions
     const allZones = getAllZones();
     const allColliders = getAllColliders();
-    this.collision = new CollisionSystem(allZones, allColliders);
+    this.collision = new CollisionSystem(allZones, allColliders, WORLD_SCALE, getAllSlabs());
 
     // 7b. Interactive Doors Manager (12 Residential Doors with Dynamic Colliders)
     this.doorManager = new DoorManager(this.materials, this.collision);
@@ -202,6 +204,9 @@ export class Engine {
 
     this.cameraCtrl.onModeChange((isOrbit) => {
       this.ui.setMode(isOrbit);
+      if (this.touchControls && this.touchControls.setOrbitMode) {
+        this.touchControls.setOrbitMode(isOrbit);
+      }
       if (isOrbit) {
         this.houseBuilder.setRoofVisibility(false);
       } else {
@@ -209,11 +214,14 @@ export class Engine {
         this.setFloorFilter('all', false);
         this.houseBuilder.setRoofVisibility(this.roofVisible);
       }
+      this.sceneManager.requestShadowUpdate();
     });
 
-    // Wire hotkeys
-    this.input.on('toggleView', () => this.toggleView());
+    // Wire hotkeys (ignore simulation hotkeys while keybinds help modal is open)
+    const isModalOpen = () => !!(this.ui && this.ui.isKeybindsModalOpen);
+    this.input.on('toggleView', () => { if (!isModalOpen()) this.toggleView(); });
     this.input.on('togglePOV', () => {
+      if (isModalOpen()) return;
       if (this.vehicleManager && this.vehicleManager.isDriving) {
         this.vehicleManager.toggleCameraPOV(this.ui);
         return;
@@ -222,6 +230,7 @@ export class Engine {
       this.ui.showToast(`Perspective: ${label}`);
     });
     this.input.on('toggleRoof', () => {
+      if (isModalOpen()) return;
       if (this.vehicleManager && this.vehicleManager.isDriving) {
         this.vehicleManager.toggleCameraPOV(this.ui);
         return;
@@ -229,6 +238,7 @@ export class Engine {
       this.toggleRoof();
     });
     this.input.on('toggleLabels', () => {
+      if (isModalOpen()) return;
       if (this.vehicleManager && this.vehicleManager.isDriving) {
         this.vehicleManager.toggleHeadlights(this.ui);
         return;
@@ -236,6 +246,7 @@ export class Engine {
       this.toggleLabels();
     });
     this.input.on('togglePrompts', () => {
+      if (isModalOpen()) return;
       if (this.vehicleManager && this.vehicleManager.isDriving) {
         this.vehicleManager.playHorn();
         return;
@@ -243,16 +254,18 @@ export class Engine {
       this.togglePrompts();
     });
     this.input.on('toggleGarage', () => {
+      if (isModalOpen()) return;
       if (this.vehicleManager) {
         this.vehicleManager.toggleGarageDoor(this.doorManager, this.ui);
       }
     });
-    this.input.on('toggleFurniture', () => this.toggleFurniture());
-    this.input.on('interact', () => this.handleInteraction());
-    this.input.on('resetPlayer', () => this.resetPlayer());
-    this.input.on('filterFloor', (filter) => this.setFloorFilter(filter));
-    this.input.on('cycleLighting', () => this.cycleLightingMood());
+    this.input.on('toggleFurniture', () => { if (!isModalOpen()) this.toggleFurniture(); });
+    this.input.on('interact', () => { if (!isModalOpen()) this.handleInteraction(); });
+    this.input.on('resetPlayer', () => { if (!isModalOpen()) this.resetPlayer(); });
+    this.input.on('filterFloor', (filter) => { if (!isModalOpen()) this.setFloorFilter(filter); });
+    this.input.on('cycleLighting', () => { if (!isModalOpen()) this.cycleLightingMood(); });
     this.input.on('togglePostFX', () => {
+      if (isModalOpen()) return;
       const enabled = this.sceneManager.togglePostFX();
       this.ui.showToast(`Cinema Glow (Bloom): ${enabled ? 'ON' : 'OFF (Ultra-Smooth 60 FPS)'}`);
     });
@@ -263,31 +276,40 @@ export class Engine {
       }
     });
 
-    // Mouse click interaction (FP click + Orbit raycast click)
+    // Mouse click interaction (FP click + Orbit single depth-sorted raycast click)
+    this._orbitRaycaster = new THREE.Raycaster();
+    this._orbitMouse = new THREE.Vector2();
+    this._orbitMeshes = [];
+    this._bestCandidate = { system: null, isDirectHit: false, distance: Infinity, prompt: null };
+    this._warmupShadowFrames = 0;
+    this._wasAvatarVisible = false;
+    this._lastAvatarX = 0;
+    this._lastAvatarY = 0;
+    this._lastAvatarZ = 0;
+    this._lastAvatarYaw = 0;
+
     let pointerDownPos = { x: 0, y: 0 };
     window.addEventListener('pointerdown', (e) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
     });
 
     window.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('#ui-layer, #keybinds-modal, #blocker, #mobile-touch-root')) {
+        return;
+      }
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       if (dist > 5) return; // Ignore drag operations (e.g. orbit rotation)
 
       if (this.cameraCtrl.fpControls.isLocked) {
         this.handleInteraction();
       } else if (this.cameraCtrl.isOrbitMode) {
-        this.doorManager.handleOrbitClick(e, this.sceneManager.camera);
-        this.sinkManager.handleOrbitClick(e, this.sceneManager.camera);
-        this.furnitureManager.handleOrbitClick(e, this.sceneManager.camera);
-        this.curtainManager.handleOrbitClick(e, this.sceneManager.camera);
-        this.storageManager.handleOrbitClick(e, this.sceneManager.camera);
-        this.tvManager.handleOrbitClick(e, this.sceneManager.camera, this.ui);
-        this.vehicleManager.handleOrbitClick(e, this.sceneManager.camera, this.player, this.avatar, this.cameraCtrl, this.ui);
+        this._handleOrbitClick(e);
       }
     });
 
-    // Position initial camera & apply default Golden Morning atmosphere + outdoor IBL
+    // Position initial camera, heading & apply default Golden Morning atmosphere + outdoor IBL
     this.sceneManager.camera.position.copy(this.player.position);
+    this.sceneManager.camera.rotation.set(0, this.spawnPoint.yaw ?? 0, 0, 'YXZ');
     this.applyLightingMood('golden', false);
     this.sceneManager.warmupShaders();
 
@@ -311,6 +333,7 @@ export class Engine {
     if (this.fitoutBuilder && this.fitoutBuilder.setInteriorLightMultiplier) {
       this.fitoutBuilder.setInteriorLightMultiplier(preset.interiorMultiplier);
     }
+    this.sceneManager.requestShadowUpdate();
     if (showToast && this.ui) {
       this.ui.showToast(`☀️ Lighting Mood: ${preset.label} ([T] to cycle)`);
     }
@@ -322,6 +345,9 @@ export class Engine {
   }
 
   toggleView() {
+    if (!this.cameraCtrl.isOrbitMode && this.vehicleManager && this.vehicleManager.isDriving) {
+      this.vehicleManager.exitCar(this.player, this.avatar, this.cameraCtrl, this.ui);
+    }
     this.cameraCtrl.toggleMode(this.player);
   }
 
@@ -329,6 +355,7 @@ export class Engine {
     this.roofVisible = !this.roofVisible;
     this.houseBuilder.setRoofVisibility(this.roofVisible);
     this.ui.setRoofButtonState(this.roofVisible);
+    this.sceneManager.requestShadowUpdate();
   }
 
   toggleLabels() {
@@ -353,6 +380,7 @@ export class Engine {
   toggleFurniture() {
     this.furnitureVisible = this.fitoutBuilder.toggleFurniture();
     this.ui.setFurnitureButtonState(this.furnitureVisible);
+    this.sceneManager.requestShadowUpdate();
   }
 
   handleInteraction() {
@@ -389,6 +417,9 @@ export class Engine {
   }
 
   setFloorFilter(filter, autoSwitchToOrbit = true) {
+    if ((autoSwitchToOrbit || filter === 'first_floor') && this.vehicleManager && this.vehicleManager.isDriving) {
+      this.vehicleManager.exitCar(this.player, this.avatar, this.cameraCtrl, this.ui);
+    }
     this.currentFloorFilter = filter;
     this.houseBuilder.setFloorFilter(filter);
     this.fitoutBuilder.setFloorFilter(filter);
@@ -419,19 +450,91 @@ export class Engine {
     if (autoSwitchToOrbit && !this.cameraCtrl.isOrbitMode) {
       this.cameraCtrl.setMode(true, this.player);
     }
+    this.sceneManager.requestShadowUpdate();
   }
 
   resetPlayer() {
     this.teleport(this.spawnPoint.x, this.spawnPoint.y_spec, this.spawnPoint.elev);
+    this.sceneManager.camera.rotation.set(0, this.spawnPoint.yaw ?? 0, 0, 'YXZ');
   }
 
   teleport(x, y_spec, elev) {
+    if (this.vehicleManager && this.vehicleManager.isDriving) {
+      this.vehicleManager.exitCar(this.player, this.avatar, this.cameraCtrl, this.ui);
+    }
+    if (this.furnitureManager && this.furnitureManager.activeState !== 'none') {
+      this.furnitureManager.leaveItem(this.player, this.avatar, this.cameraCtrl, this.ui);
+    }
     this.player.teleport(x, y_spec, elev);
     if (this.cameraCtrl.isOrbitMode) {
       this.cameraCtrl.setMode(false, this.player);
     } else {
       this.sceneManager.camera.position.copy(this.player.position);
       this.cameraCtrl.fpControls.lock();
+    }
+    this.sceneManager.requestShadowUpdate();
+  }
+
+  _appendVisibleMeshes(list, checkVisFn, out) {
+    if (!list || list.length === 0) return;
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (m && (!checkVisFn || checkVisFn(m))) {
+        out.push(m);
+      }
+    }
+  }
+
+  _handleOrbitClick(event) {
+    this._orbitMouse.set(
+      (event.clientX / window.innerWidth) * 2 - 1,
+      -(event.clientY / window.innerHeight) * 2 + 1
+    );
+    this._orbitRaycaster.far = Infinity;
+    this._orbitRaycaster.setFromCamera(this._orbitMouse, this.sceneManager.camera);
+
+    const meshes = this._orbitMeshes;
+    meshes.length = 0;
+    this._appendVisibleMeshes(this.doorManager?.interactiveMeshes, m => this.doorManager._isVisibleInHierarchy(m), meshes);
+    this._appendVisibleMeshes(this.sinkManager?.interactiveMeshes, m => this.sinkManager._isVisibleInHierarchy(m), meshes);
+    this._appendVisibleMeshes(this.furnitureManager?.interactiveMeshes, m => this.furnitureManager._isVisibleInHierarchy(m), meshes);
+    this._appendVisibleMeshes(this.curtainManager?.interactiveMeshes, m => this.curtainManager._isVisibleInHierarchy(m), meshes);
+    this._appendVisibleMeshes(this.storageManager?.interactiveMeshes, m => this.storageManager._isVisibleInHierarchy(m), meshes);
+    this._appendVisibleMeshes(this.tvManager?.interactiveMeshes, m => this.tvManager._isVisibleInHierarchy(m), meshes);
+    if (this.vehicleManager?.rootGroup?.visible && this.vehicleManager.interactiveHitMesh) {
+      meshes.push(this.vehicleManager.interactiveHitMesh);
+    }
+
+    if (meshes.length === 0) return;
+    const intersects = this._orbitRaycaster.intersectObjects(meshes, true);
+    if (intersects.length === 0) return;
+
+    let cur = intersects[0].object;
+    if (this.vehicleManager && cur === this.vehicleManager.interactiveHitMesh) {
+      if (!this.vehicleManager.isDriving) {
+        this.vehicleManager.enterCar(this.player, this.avatar, this.cameraCtrl, this.ui);
+      } else {
+        this.vehicleManager.exitCar(this.player, this.avatar, this.cameraCtrl, this.ui);
+      }
+      return;
+    }
+
+    while (cur) {
+      const ud = cur.userData;
+      if (ud) {
+        if (ud.door) { ud.door.toggle(); return; }
+        if (ud.sink) { ud.sink.toggle(); return; }
+        if (ud.furniture) {
+          if (ud.furniture.type === 'toilet') {
+            this.furnitureManager.toggleToiletLid(ud.furniture);
+          }
+          return;
+        }
+        if (ud.curtain) { this.curtainManager.toggleCurtain(ud.curtain); return; }
+        if (ud.storage) { this.storageManager.toggleStorage(ud.storage); return; }
+        if (ud.tv) { this.tvManager.toggleTV(ud.tv, this.ui); return; }
+      }
+      cur = cur.parent;
     }
   }
 
@@ -491,93 +594,68 @@ export class Engine {
       );
     }
 
-    // Unified Target Arbitration:
-    const candidates = [];
+    // Unified Target Arbitration (zero per-frame heap allocations)
+    const best = this._bestCandidate;
+    best.system = null;
+    best.isDirectHit = false;
+    best.distance = Infinity;
+    best.prompt = null;
+
+    const considerCandidate = (system, isDirectHit, distance, prompt) => {
+      if (!prompt && !best.prompt) {
+        // Still allow system selection even if prompts are toggled off visually
+      }
+      if (isDirectHit !== best.isDirectHit) {
+        if (isDirectHit) {
+          best.system = system;
+          best.isDirectHit = true;
+          best.distance = distance;
+          best.prompt = prompt;
+        }
+        return;
+      }
+      if (distance < best.distance) {
+        best.system = system;
+        best.isDirectHit = isDirectHit;
+        best.distance = distance;
+        best.prompt = prompt;
+      }
+    };
 
     // If currently sitting or sleeping on furniture, furniture ALWAYS owns the interaction
     if (this.furnitureManager && this.furnitureManager.activeState !== 'none') {
-      candidates.push({
-        system: 'furniture',
-        isDirectHit: true,
-        distance: 0,
-        prompt: this.furnitureManager.promptLabel
-      });
+      best.system = 'furniture';
+      best.isDirectHit = true;
+      best.distance = 0;
+      best.prompt = this.furnitureManager.promptLabel;
     } else {
       if (this.doorManager && this.doorManager.targetedDoor) {
-        candidates.push({
-          system: 'door',
-          isDirectHit: !!this.doorManager.isDirectHit,
-          distance: this.doorManager.targetedDistance || 999,
-          prompt: this.doorManager.promptLabel
-        });
+        considerCandidate('door', !!this.doorManager.isDirectHit, this.doorManager.targetedDistance || 999, this.doorManager.promptLabel);
       }
       if (this.sinkManager && this.sinkManager.targetedSink) {
-        candidates.push({
-          system: 'sink',
-          isDirectHit: !!this.sinkManager.isDirectHit,
-          distance: this.sinkManager.targetedDistance || 999,
-          prompt: this.sinkManager.promptLabel
-        });
+        considerCandidate('sink', !!this.sinkManager.isDirectHit, this.sinkManager.targetedDistance || 999, this.sinkManager.promptLabel);
       }
       if (this.furnitureManager && this.furnitureManager.targetedItem) {
-        candidates.push({
-          system: 'furniture',
-          isDirectHit: !!this.furnitureManager.isDirectHit,
-          distance: this.furnitureManager.targetedDistance || 999,
-          prompt: this.furnitureManager.promptLabel
-        });
+        considerCandidate('furniture', !!this.furnitureManager.isDirectHit, this.furnitureManager.targetedDistance || 999, this.furnitureManager.promptLabel);
       }
       if (this.curtainManager && this.curtainManager.targetedCurtain) {
-        candidates.push({
-          system: 'curtain',
-          isDirectHit: !!this.curtainManager.isDirectHit,
-          distance: this.curtainManager.targetedDistance || 999,
-          prompt: this.curtainManager.promptLabel
-        });
+        considerCandidate('curtain', !!this.curtainManager.isDirectHit, this.curtainManager.targetedDistance || 999, this.curtainManager.promptLabel);
       }
       if (this.storageManager && this.storageManager.targetedItem) {
-        candidates.push({
-          system: 'storage',
-          isDirectHit: !!this.storageManager.isDirectHit,
-          distance: this.storageManager.targetedDistance || 999,
-          prompt: this.storageManager.promptLabel
-        });
+        considerCandidate('storage', !!this.storageManager.isDirectHit, this.storageManager.targetedDistance || 999, this.storageManager.promptLabel);
       }
       if (this.tvManager && this.tvManager.targetedTV) {
-        candidates.push({
-          system: 'tv',
-          isDirectHit: !!this.tvManager.isDirectHit,
-          distance: this.tvManager.targetedDistance || 999,
-          prompt: this.tvManager.promptLabel
-        });
+        considerCandidate('tv', !!this.tvManager.isDirectHit, this.tvManager.targetedDistance || 999, this.tvManager.promptLabel);
       }
       if (this.vehicleManager && this.vehicleManager.targetedCar && !this.vehicleManager.isDriving) {
-        candidates.push({
-          system: 'vehicle',
-          isDirectHit: !!this.vehicleManager.isDirectHit,
-          distance: this.vehicleManager.targetedDistance || 999,
-          prompt: this.vehicleManager.promptLabel
-        });
+        considerCandidate('vehicle', !!this.vehicleManager.isDirectHit, this.vehicleManager.targetedDistance || 999, this.vehicleManager.promptLabel);
       }
       if (this.player && this.player.ladderPrompt) {
-        candidates.push({
-          system: 'ladder',
-          isDirectHit: true,
-          distance: 1.0,
-          prompt: this.player.ladderPrompt
-        });
+        considerCandidate('ladder', true, 1.0, this.player.ladderPrompt);
       }
     }
 
-    // Direct raycast hit beats fallback; between direct hits (or between fallbacks), closest distance wins
-    candidates.sort((a, b) => {
-      if (a.isDirectHit !== b.isDirectHit) {
-        return a.isDirectHit ? -1 : 1;
-      }
-      return a.distance - b.distance;
-    });
-
-    const winner = candidates.length > 0 ? candidates[0] : null;
+    const winner = best.system ? best : null;
     this.activeInteractSystem = winner ? winner.system : null;
 
     if (this.touchControls) {
@@ -593,8 +671,8 @@ export class Engine {
     }
 
     // Extract current camera yaw (from actual camera, not a proxy)
-    const cameraYaw = this.cameraCtrl.getYaw();
-    const isMoving = this.input.keys.forward || this.input.keys.backward || this.input.keys.left || this.input.keys.right;
+    const hasAnalogMove = !!(this.input.moveVector && (Math.abs(this.input.moveVector.x) > 0.05 || Math.abs(this.input.moveVector.y) > 0.05));
+    const isMoving = this.input.keys.forward || this.input.keys.backward || this.input.keys.left || this.input.keys.right || hasAnalogMove;
 
     // If currently sitting or sleeping, any movement or jump input stands up
     if (this.furnitureManager && this.furnitureManager.activeState !== 'none') {
@@ -654,6 +732,74 @@ export class Engine {
     );
     if (isDrivingCockpit) {
       this.avatar.rootGroup.visible = false;
+    }
+
+    // On-demand shadow map refresh (only during startup warmup or when dynamic casters move)
+    let needsShadow = false;
+    if (this._warmupShadowFrames < 3) {
+      this._warmupShadowFrames++;
+      needsShadow = true;
+    }
+    if (!needsShadow && this.doorManager) {
+      const doors = this.doorManager.doors;
+      for (let i = 0; i < doors.length; i++) {
+        if (doors[i].isAnimating) { needsShadow = true; break; }
+      }
+    }
+    if (!needsShadow && this.curtainManager) {
+      const curtains = this.curtainManager.curtains;
+      for (let i = 0; i < curtains.length; i++) {
+        if (Math.abs(curtains[i].openRatio - curtains[i].targetOpenRatio) > 0.001) { needsShadow = true; break; }
+      }
+    }
+    if (!needsShadow && this.storageManager) {
+      const items = this.storageManager.items;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (it.type === 'drawer') {
+          if (Math.abs(it.slideDist - it.targetSlide) > 0.001) { needsShadow = true; break; }
+        } else if (Math.abs(it.openAngle - it.targetAngle) > 0.001) {
+          needsShadow = true; break;
+        }
+      }
+    }
+    if (!needsShadow && this.furnitureManager) {
+      const items = this.furnitureManager.items;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (it.type === 'toilet' && Math.abs(it.currentAngle - it.targetAngle) > 0.001) { needsShadow = true; break; }
+      }
+    }
+    if (!needsShadow && this.vehicleManager && this.vehicleManager.isDriving) {
+      needsShadow = true;
+    }
+    const avatarVisible = !!(this.avatar && this.avatar.rootGroup.visible);
+    const ax = avatarVisible ? this.avatar.rootGroup.position.x : 0;
+    const ay = avatarVisible ? this.avatar.rootGroup.position.y : 0;
+    const az = avatarVisible ? this.avatar.rootGroup.position.z : 0;
+    const ayaw = avatarVisible ? this.avatar.rootGroup.rotation.y : 0;
+    if (!needsShadow) {
+      if (avatarVisible !== this._wasAvatarVisible) {
+        needsShadow = true;
+      } else if (avatarVisible && (
+        isMoving ||
+        !this.player.isGrounded ||
+        this.player.isClimbingLadder ||
+        Math.abs(ax - this._lastAvatarX) > 1e-4 ||
+        Math.abs(ay - this._lastAvatarY) > 1e-4 ||
+        Math.abs(az - this._lastAvatarZ) > 1e-4 ||
+        Math.abs(ayaw - this._lastAvatarYaw) > 1e-4
+      )) {
+        needsShadow = true;
+      }
+    }
+    this._wasAvatarVisible = avatarVisible;
+    this._lastAvatarX = ax;
+    this._lastAvatarY = ay;
+    this._lastAvatarZ = az;
+    this._lastAvatarYaw = ayaw;
+    if (needsShadow) {
+      this.sceneManager.requestShadowUpdate();
     }
 
     // Render 3D Scene

@@ -159,6 +159,14 @@ function tvVideosPlugin() {
           next();
         }
       });
+    },
+    closeBundle() {
+      const dupDir = path.resolve(process.cwd(), 'dist', 'videos', '2f-tv');
+      try {
+        fs.rmSync(dupDir, { recursive: true, force: true });
+      } catch (err) {
+        console.warn('[tv-videos-api] Failed to prune dist/videos/2f-tv:', err.message);
+      }
     }
   };
 }

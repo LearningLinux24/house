@@ -366,6 +366,20 @@ export class DoorManager {
     this.raycaster.far = 12 * WORLD_SCALE;
 
     this.currentFloorFilter = 'all';
+    this._mouse = new THREE.Vector2();
+    this._camDir = new THREE.Vector3();
+    this._tmpVec = new THREE.Vector3();
+    this._activeDoors = [];
+    this._candidateMeshes = [];
+  }
+
+  _isVisibleInHierarchy(node) {
+    let cur = node;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
   }
 
   buildDoors(scene) {
@@ -691,11 +705,13 @@ export class DoorManager {
       const baseBotU = i * panelPitch;
       const baseTopU = baseBotU + panelHeight;
 
+      const panelGroup = new THREE.Group();
       const pMesh = new THREE.Mesh(new THREE.BoxGeometry(panelWidth, panelHeight, thickness), msMat);
       pMesh.castShadow = true;
       pMesh.receiveShadow = true;
-      movingGroup.add(pMesh);
-      garagePanels.push({ mesh: pMesh, baseBotU, baseTopU });
+      panelGroup.add(pMesh);
+      movingGroup.add(panelGroup);
+      garagePanels.push({ mesh: panelGroup, baseBotU, baseTopU });
 
       // Contemporary horizontal embossed grooves (2 per panel)
       [-panelHeight * 0.22, panelHeight * 0.22].forEach(grooveY => {
@@ -705,7 +721,7 @@ export class DoorManager {
         );
         grooveMesh.position.set(0, grooveY, 0);
         grooveMesh.castShadow = true;
-        pMesh.add(grooveMesh);
+        panelGroup.add(grooveMesh);
       });
 
       // Panel 3 (eye level): 4 architectural frosted window lites
@@ -720,14 +736,14 @@ export class DoorManager {
           const winMesh = new THREE.Mesh(new THREE.BoxGeometry(winW, winH, thickness * 0.4), glassMat);
           winMesh.position.set(wx, 0, 0);
           winMesh.receiveShadow = true;
-          pMesh.add(winMesh);
+          panelGroup.add(winMesh);
 
           const frameMesh = new THREE.LineSegments(
             new THREE.EdgesGeometry(new THREE.BoxGeometry(winW + 0.05 * s, winH + 0.05 * s, thickness * 1.08)),
             edgeMat
           );
           frameMesh.position.set(wx, 0, 0);
-          pMesh.add(frameMesh);
+          panelGroup.add(frameMesh);
         }
       }
 
@@ -738,7 +754,7 @@ export class DoorManager {
           msMat
         );
         sealMesh.position.set(0, -panelHeight / 2 - 0.025 * s, 0);
-        pMesh.add(sealMesh);
+        panelGroup.add(sealMesh);
       }
 
       // Panel 1: Sleek flush stainless lift handle
@@ -746,7 +762,7 @@ export class DoorManager {
         [-1, 1].forEach(side => {
           const handleMesh = new THREE.Mesh(new THREE.BoxGeometry(0.70 * s, 0.12 * s, 0.03 * s), steelMat);
           handleMesh.position.set(0, 0, (thickness / 2 + 0.015 * s) * side);
-          pMesh.add(handleMesh);
+          panelGroup.add(handleMesh);
         });
       }
 
@@ -756,10 +772,13 @@ export class DoorManager {
         rollerGeo.rotateZ(Math.PI / 2);
         const rollerMesh = new THREE.Mesh(rollerGeo, steelMat);
         rollerMesh.position.set(hx, 0, 0);
-        pMesh.add(rollerMesh);
+        panelGroup.add(rollerMesh);
       });
+
+      mergeGroupByMaterial(panelGroup);
     }
 
+    mergeGroupByMaterial(staticGroup);
     this.rootGroup.add(staticGroup);
     this.rootGroup.add(movingGroup);
 
@@ -883,6 +902,7 @@ export class DoorManager {
       });
     });
 
+    mergeGroupByMaterial(movingGroup, { copyUserData: true });
     this.rootGroup.add(movingGroup);
 
     // Full doorway depth collider along X (13.97..14.53) so player cannot clip through closed glass
@@ -1048,6 +1068,7 @@ export class DoorManager {
       group.add(barAssembly);
     });
 
+    mergeGroupByMaterial(group);
     leafMesh.add(group);
   }
 
@@ -1186,6 +1207,7 @@ export class DoorManager {
       handleGroup.add(sideGroup);
     });
 
+    mergeGroupByMaterial(handleGroup);
     leafMesh.add(handleGroup);
   }
 
@@ -1230,20 +1252,20 @@ export class DoorManager {
       this.targetedDoor.toggle();
       if (ui && showPrompt) {
         ui.showInteractionPrompt(`[E] ${this.targetedDoor.isOpen ? 'Close' : 'Open'} ${this.targetedDoor.name}`);
-      } else if (ui) {
-        ui.hideInteractionPrompt();
       }
     }
   }
 
   handleOrbitClick(event, camera) {
-    const mouse = new THREE.Vector2(
+    this._mouse.set(
       (event.clientX / window.innerWidth) * 2 - 1,
       -(event.clientY / window.innerHeight) * 2 + 1
     );
-    this.raycaster.setFromCamera(mouse, camera);
+    this.raycaster.far = Infinity;
+    this.raycaster.setFromCamera(this._mouse, camera);
 
-    const activeMeshes = this.interactiveMeshes.filter(m => m.visible);
+    const activeMeshes = this.interactiveMeshes.filter(m => this._isVisibleInHierarchy(m));
+    if (activeMeshes.length === 0) return;
     const intersects = this.raycaster.intersectObjects(activeMeshes, true);
 
     if (intersects.length > 0) {
@@ -1309,60 +1331,74 @@ export class DoorManager {
     if (!isFPActive || !camera || !playerPosition) {
       if (this.targetedDoor) {
         this.targetedDoor = null;
-        if (ui) ui.hideInteractionPrompt();
+        this.isDirectHit = false;
+        this.targetedDistance = Infinity;
+        this.promptLabel = null;
+        if (ui && showPrompt) ui.hideInteractionPrompt();
       }
       return;
     }
 
-    const activeDoors = this.doors.filter(d => {
-      if (!d.leafMesh.visible) return false;
+    const activeDoors = this._activeDoors;
+    const candidateMeshes = this._candidateMeshes;
+    activeDoors.length = 0;
+    candidateMeshes.length = 0;
+
+    for (let i = 0; i < this.doors.length; i++) {
+      const d = this.doors[i];
+      if (!this._isVisibleInHierarchy(d.leafMesh)) continue;
       const dDist = playerPosition.distanceTo(d.worldCenter);
       const reach = (d.spec.isGate || d.spec.isGarageOverhead) ? (11.0 * s) : (6.5 * s);
-      return dDist <= reach;
-    });
+      if (dDist <= reach) {
+        activeDoors.push(d);
+        candidateMeshes.push(d.leafMesh);
+      }
+    }
 
     let bestDoor = null;
     let closestDist = Infinity;
     let isDirectHit = false;
 
-    // Direct center reticle raycast (deep check through gate slats/frame/garage panels)
-    this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
-    const candidateMeshes = activeDoors.map(d => d.leafMesh);
-    const intersects = this.raycaster.intersectObjects(candidateMeshes, true);
+    if (candidateMeshes.length > 0) {
+      // Direct center reticle raycast (deep check through gate slats/frame/garage panels)
+      this.raycaster.far = 12 * s;
+      this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
+      const intersects = this.raycaster.intersectObjects(candidateMeshes, true);
 
-    if (intersects.length > 0) {
-      let cur = intersects[0].object;
-      while (cur && !cur.userData?.door) cur = cur.parent;
-      if (cur && cur.userData?.door) {
-        const hitDoor = cur.userData.door;
-        const reach = (hitDoor.spec.isGate || hitDoor.spec.isGarageOverhead) ? (11.0 * s) : (6.5 * s);
-        if (intersects[0].distance <= reach) {
-          bestDoor = hitDoor;
-          closestDist = intersects[0].distance;
-          isDirectHit = true;
+      if (intersects.length > 0) {
+        let cur = intersects[0].object;
+        while (cur && !cur.userData?.door) cur = cur.parent;
+        if (cur && cur.userData?.door) {
+          const hitDoor = cur.userData.door;
+          const reach = (hitDoor.spec.isGate || hitDoor.spec.isGarageOverhead) ? (11.0 * s) : (6.5 * s);
+          if (intersects[0].distance <= reach) {
+            bestDoor = hitDoor;
+            closestDist = intersects[0].distance;
+            isDirectHit = true;
+          }
         }
       }
-    }
 
-    if (!bestDoor) {
-      // Proximity & look-angle fallback
-      const camDir = new THREE.Vector3();
-      camera.getWorldDirection(camDir);
+      if (!bestDoor) {
+        // Proximity & look-angle fallback
+        camera.getWorldDirection(this._camDir);
 
-      activeDoors.forEach(door => {
-        const toDoor = new THREE.Vector3().subVectors(door.worldCenter, camera.position);
-        const dist = toDoor.length();
-        toDoor.normalize();
-        const dot = camDir.dot(toDoor);
-        const maxDist = (door.spec.isGate || door.spec.isGarageOverhead) ? (8.5 * s) : (4.5 * s);
-        const minDot = (door.spec.isGate || door.spec.isGarageOverhead) ? 0.65 : 0.82;
+        for (let i = 0; i < activeDoors.length; i++) {
+          const door = activeDoors[i];
+          this._tmpVec.subVectors(door.worldCenter, camera.position);
+          const dist = this._tmpVec.length();
+          if (dist > 0.0001) this._tmpVec.divideScalar(dist);
+          const dot = this._camDir.dot(this._tmpVec);
+          const maxDist = (door.spec.isGate || door.spec.isGarageOverhead) ? (8.5 * s) : (4.5 * s);
+          const minDot = (door.spec.isGate || door.spec.isGarageOverhead) ? 0.65 : 0.82;
 
-        if (dot > minDot && dist <= maxDist && dist < closestDist) {
-          closestDist = dist;
-          bestDoor = door;
-          isDirectHit = false;
+          if (dot > minDot && dist <= maxDist && dist < closestDist) {
+            closestDist = dist;
+            bestDoor = door;
+            isDirectHit = false;
+          }
         }
-      });
+      }
     }
 
     this.targetedDoor = bestDoor;
@@ -1370,8 +1406,8 @@ export class DoorManager {
     this.targetedDistance = closestDist;
     this.promptLabel = bestDoor ? `[E] ${bestDoor.isOpen ? 'Close' : 'Open'} ${bestDoor.name}` : null;
 
-    if (ui) {
-      if (this.targetedDoor && showPrompt) {
+    if (ui && showPrompt) {
+      if (this.targetedDoor) {
         ui.showInteractionPrompt(this.promptLabel);
       } else {
         ui.hideInteractionPrompt();

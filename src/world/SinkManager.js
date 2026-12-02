@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_SCALE } from '../config/constants.js';
+import { mergeGroupByMaterial } from './GeometryBatcher.js';
 
 export const SINK_SPECS = [
   // Ground Floor Sinks & Basins
@@ -179,16 +180,19 @@ class SinkAudio {
 
       const now = ctx.currentTime;
 
-      // 1. White noise buffer (2 seconds loop)
-      const bufferSize = ctx.sampleRate * 2;
-      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const output = noiseBuffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        output[i] = Math.random() * 2 - 1;
+      // 1. Cached 2-second white noise buffer
+      if (!this.waterNoiseBuffer) {
+        const bufferSize = ctx.sampleRate * 2;
+        const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const output = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          output[i] = Math.random() * 2 - 1;
+        }
+        this.waterNoiseBuffer = noiseBuffer;
       }
 
       const whiteNoise = ctx.createBufferSource();
-      whiteNoise.buffer = noiseBuffer;
+      whiteNoise.buffer = this.waterNoiseBuffer;
       whiteNoise.loop = true;
 
       // 2. Bandpass filter for running water / rain shower spray
@@ -267,6 +271,20 @@ export class SinkManager {
     this.raycaster.far = 10 * WORLD_SCALE;
 
     this.waterTime = 0;
+    this._mouse = new THREE.Vector2();
+    this._camDir = new THREE.Vector3();
+    this._tmpVec = new THREE.Vector3();
+    this._activeSinks = [];
+    this._candidateMeshes = [];
+  }
+
+  _isVisibleInHierarchy(node) {
+    let cur = node;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
   }
 
   buildSinks(scene) {
@@ -359,9 +377,9 @@ export class SinkManager {
       streamMesh.visible = false;
       group.add(streamMesh);
 
-      // 4. Basin Splash Ripple Rings
+      // 4. Basin Splash Ripple Rings (per-sink cloned material so opacities animate independently)
       const rippleGeo = new THREE.RingGeometry(0.03 * s, 0.16 * s, 16);
-      const rippleMesh = new THREE.Mesh(rippleGeo, rippleMat);
+      const rippleMesh = new THREE.Mesh(rippleGeo, rippleMat.clone());
       rippleMesh.rotation.x = -Math.PI / 2;
       rippleMesh.position.set(tipX, 0.32 * s - streamHeight + 0.01 * s, tipZ);
       rippleMesh.visible = false;
@@ -374,6 +392,7 @@ export class SinkManager {
       hitMesh.position.set(tipX / 2, 0.30 * s, tipZ / 2);
       group.add(hitMesh);
 
+      mergeGroupByMaterial(group, { excludeMeshes: new Set([handlePivot, streamMesh, rippleMesh, hitMesh]) });
       this.rootGroup.add(group);
 
       const sinkObj = {
@@ -389,7 +408,7 @@ export class SinkManager {
         isOn: false,
         targetAngle: 0,
         currentAngle: 0,
-        worldCenter: new THREE.Vector3(worldX, worldY + 0.30 * s, worldZ + 0.14 * s),
+        worldCenter: new THREE.Vector3(worldX + tipX * 0.5, worldY + 0.30 * s, worldZ + tipZ * 0.5),
         toggle: () => this.toggleSink(sinkObj)
       };
 
@@ -516,6 +535,7 @@ export class SinkManager {
       jet.rotation.x = oz * 0.11;
       streamGroup.add(jet);
     });
+    mergeGroupByMaterial(streamGroup);
 
     // Animated falling sparkling shower droplets
     const dropletCount = 84;
@@ -559,6 +579,7 @@ export class SinkManager {
     hitMesh.position.set(0, 0.10 * s, 0.32 * s);
     group.add(hitMesh);
 
+    mergeGroupByMaterial(group, { excludeMeshes: new Set([handlePivot, streamGroup, rippleMesh, hitMesh]) });
     this.rootGroup.add(group);
 
     const showerObj = {
@@ -613,20 +634,20 @@ export class SinkManager {
       this.targetedSink.toggle();
       if (ui && showPrompt) {
         ui.showInteractionPrompt(`[E] ${this.targetedSink.isOn ? 'Turn Off' : 'Turn On'} ${this.targetedSink.name}`);
-      } else if (ui) {
-        ui.hideInteractionPrompt();
       }
     }
   }
 
   handleOrbitClick(event, camera) {
-    const mouse = new THREE.Vector2(
+    this._mouse.set(
       (event.clientX / window.innerWidth) * 2 - 1,
       -(event.clientY / window.innerHeight) * 2 + 1
     );
-    this.raycaster.setFromCamera(mouse, camera);
+    this.raycaster.far = Infinity;
+    this.raycaster.setFromCamera(this._mouse, camera);
 
-    const activeMeshes = this.interactiveMeshes.filter(m => m.parent && m.parent.visible);
+    const activeMeshes = this.interactiveMeshes.filter(m => this._isVisibleInHierarchy(m));
+    if (activeMeshes.length === 0) return;
     const intersects = this.raycaster.intersectObjects(activeMeshes, true);
 
     if (intersects.length > 0) {
@@ -699,55 +720,63 @@ export class SinkManager {
         this.isDirectHit = false;
         this.targetedDistance = Infinity;
         this.promptLabel = null;
-        if (ui && !isDoorTargeted) ui.hideInteractionPrompt();
+        if (ui && showPrompt && !isDoorTargeted) ui.hideInteractionPrompt();
       }
       return;
     }
 
     // Realistic arm-reach to sink basin / tap (~4.8 ft)
     const reach = 3.6 * s;
-    const activeSinks = this.sinks.filter(sink => {
-      if (!sink.group.visible) return false;
-      const dDist = playerPosition.distanceTo(sink.worldCenter);
-      return dDist <= reach;
-    });
+    const activeSinks = this._activeSinks;
+    const candidateMeshes = this._candidateMeshes;
+    activeSinks.length = 0;
+    candidateMeshes.length = 0;
+
+    for (let i = 0; i < this.sinks.length; i++) {
+      const sink = this.sinks[i];
+      if (!this._isVisibleInHierarchy(sink.group)) continue;
+      if (playerPosition.distanceTo(sink.worldCenter) <= reach) {
+        activeSinks.push(sink);
+        candidateMeshes.push(sink.hitMesh);
+      }
+    }
 
     let bestSink = null;
     let closestDist = Infinity;
     let isDirectHit = false;
 
-    // Center reticle raycast (strict priority)
-    this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
-    const candidateMeshes = activeSinks.map(s_item => s_item.hitMesh);
-    const intersects = this.raycaster.intersectObjects(candidateMeshes, false);
+    if (candidateMeshes.length > 0) {
+      // Center reticle raycast (strict priority)
+      this.raycaster.far = 10 * s;
+      this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
+      const intersects = this.raycaster.intersectObjects(candidateMeshes, false);
 
-    if (intersects.length > 0) {
-      const hitObj = intersects[0].object;
-      if (hitObj && hitObj.userData?.sink) {
-        if (intersects[0].distance <= reach) {
+      if (intersects.length > 0) {
+        const hitObj = intersects[0].object;
+        if (hitObj && hitObj.userData?.sink && intersects[0].distance <= reach) {
           bestSink = hitObj.userData.sink;
           closestDist = intersects[0].distance;
           isDirectHit = true;
         }
       }
-    }
 
-    // Very tight look-angle fallback only when directly facing tap (cone < 20°, dist <= 2.6 * s)
-    if (!bestSink) {
-      const camDir = new THREE.Vector3();
-      camera.getWorldDirection(camDir);
+      // Very tight look-angle fallback only when directly facing tap (cone < 20°, dist <= 2.6 * s)
+      if (!bestSink) {
+        camera.getWorldDirection(this._camDir);
 
-      activeSinks.forEach(sink => {
-        const toSink = new THREE.Vector3().subVectors(sink.worldCenter, camera.position);
-        const dist = toSink.length();
-        toSink.normalize();
-        const dot = camDir.dot(toSink);
-        if (dot > 0.94 && dist <= 2.6 * s && dist < closestDist) {
-          closestDist = dist;
-          bestSink = sink;
-          isDirectHit = false;
+        for (let i = 0; i < activeSinks.length; i++) {
+          const sink = activeSinks[i];
+          this._tmpVec.subVectors(sink.worldCenter, camera.position);
+          const dist = this._tmpVec.length();
+          if (dist > 0.0001) this._tmpVec.divideScalar(dist);
+          const dot = this._camDir.dot(this._tmpVec);
+          if (dot > 0.94 && dist <= 2.6 * s && dist < closestDist) {
+            closestDist = dist;
+            bestSink = sink;
+            isDirectHit = false;
+          }
         }
-      });
+      }
     }
 
     this.targetedSink = bestSink;
@@ -755,12 +784,11 @@ export class SinkManager {
     this.targetedDistance = closestDist;
     this.promptLabel = bestSink ? `[E] ${bestSink.isOn ? 'Turn Off' : 'Turn On'} ${bestSink.name}` : null;
 
-    // Show prompt if door manager isn't currently targeting a door
-    if (ui && !isDoorTargeted) {
-      if (this.targetedSink && showPrompt) {
+    // Show prompt only when owning the HUD prompt slot
+    if (ui && showPrompt && !isDoorTargeted) {
+      if (this.targetedSink) {
         ui.showInteractionPrompt(this.promptLabel);
-      } else if (!isDoorTargeted) {
-        // Only hide if door manager doesn't own the prompt
+      } else {
         ui.hideInteractionPrompt();
       }
     }

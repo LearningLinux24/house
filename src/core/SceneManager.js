@@ -24,12 +24,14 @@ export class SceneManager {
       antialias: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
 
-    // Shadow configuration (PCFShadowMap is standard in Three r187+)
+    // Shadow configuration (PCFShadowMap is standard in Three r187+; updated on demand)
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
 
     // PBR Color grading & tone mapping (AgX preserves warm highlight detail without orange washout)
     this.renderer.toneMapping = THREE.AgXToneMapping;
@@ -180,25 +182,34 @@ export class SceneManager {
 
   _ensureComposer() {
     if (this.composer) return;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const fxDpr = Math.min(window.devicePixelRatio || 1, 1.25);
     // Lightweight HalfFloat target without expensive 4x resolve keeps Firefox iGPU responsive when toggled ON
-    const rt = new THREE.WebGLRenderTarget(w, h, {
+    const rt = new THREE.WebGLRenderTarget(Math.floor(w * fxDpr), Math.floor(h * fxDpr), {
       type: THREE.HalfFloatType,
       samples: 0
     });
     this.composer = new EffectComposer(this.renderer, rt);
-    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.composer.setPixelRatio(fxDpr);
     this.composer.setSize(w, h);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    const halfW = Math.max(1, Math.floor(w * fxDpr * 0.5));
+    const halfH = Math.max(1, Math.floor(h * fxDpr * 0.5));
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.floor(w * 0.5), Math.floor(h * 0.5)),
+      new THREE.Vector2(halfW, halfH),
       0.22,
       0.42,
       0.90
     );
     this.composer.addPass(this.bloomPass);
+    // Keep bloom pyramid at 0.5x pixel-scaled resolution (addPass calls full-res setSize internally)
+    this.bloomPass.setSize(halfW, halfH);
     this.composer.addPass(new OutputPass());
+  }
+
+  requestShadowUpdate() {
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   setPostFXEnabled(enabled) {
@@ -220,6 +231,7 @@ export class SceneManager {
   warmupShaders() {
     try {
       this.renderer.compile(this.scene, this.camera);
+      this.renderer.shadowMap.needsUpdate = true;
     } catch {
       // Safe fallback if a shader variant defers compile until first draw
     }
@@ -228,14 +240,26 @@ export class SceneManager {
   onWindowResize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    if (w <= 0 || h <= 0) return;
+
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+
+    const targetPR = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (this.renderer.getPixelRatio() !== targetPR) {
+      this.renderer.setPixelRatio(targetPR);
+    }
     this.renderer.setSize(w, h);
+
     if (this.composer) {
-      this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+      const fxDpr = Math.min(window.devicePixelRatio || 1, 1.25);
+      this.composer._pixelRatio = fxDpr;
       this.composer.setSize(w, h);
       if (this.bloomPass) {
-        this.bloomPass.resolution.set(Math.floor(w * 0.5), Math.floor(h * 0.5));
+        this.bloomPass.setSize(
+          Math.max(1, Math.floor(w * fxDpr * 0.5)),
+          Math.max(1, Math.floor(h * fxDpr * 0.5))
+        );
       }
     }
   }

@@ -166,13 +166,25 @@ export class PlayerAvatar {
     const shoulderX = sign * (TORSO_W / 2 + ARM_W * 0.55);
     const shoulderY = TORSO_H / 2 - ARM_ULEN * 0.1; // top of torso
 
+    if (!this._sharedLimbGeos) {
+      this._sharedLimbGeos = {
+        upperArm: new THREE.BoxGeometry(ARM_W, ARM_ULEN, ARM_D),
+        lowerArm: new THREE.BoxGeometry(ARM_W * 0.90, ARM_LLEN, ARM_D * 0.90),
+        hand: new THREE.BoxGeometry(ARM_W * 0.85, HAND_H, ARM_D * 0.85),
+        thigh: new THREE.BoxGeometry(LEG_W, KNEE_H, LEG_D),
+        shin: new THREE.BoxGeometry(LEG_W * 0.88, SHIN_H, LEG_D * 0.88),
+        foot: new THREE.BoxGeometry(LEG_W * 0.90, FOOT_H, FOOT_L),
+        sole: new THREE.BoxGeometry(LEG_W * 0.90, FOOT_H * 0.30, FOOT_L)
+      };
+    }
+
     const armGroup = new THREE.Group();
     armGroup.name = `${side}Arm`;
     armGroup.position.set(shoulderX, shoulderY, 0);
     this.torsoGroup.add(armGroup);
 
     // Upper arm — hangs down from shoulder pivot
-    const uArm = this._mesh(new THREE.BoxGeometry(ARM_W, ARM_ULEN, ARM_D), this.mat.jacket);
+    const uArm = this._mesh(this._sharedLimbGeos.upperArm, this.mat.jacket);
     uArm.position.y = -ARM_ULEN / 2;
     armGroup.add(uArm);
 
@@ -183,12 +195,12 @@ export class PlayerAvatar {
     armGroup.add(elbowGroup);
 
     // Forearm
-    const lArm = this._mesh(new THREE.BoxGeometry(ARM_W * 0.90, ARM_LLEN, ARM_D * 0.90), this.mat.jacket);
+    const lArm = this._mesh(this._sharedLimbGeos.lowerArm, this.mat.jacket);
     lArm.position.y = -ARM_LLEN / 2;
     elbowGroup.add(lArm);
 
     // Hand
-    const hand = this._mesh(new THREE.BoxGeometry(ARM_W * 0.85, HAND_H, ARM_D * 0.85), this.mat.skin);
+    const hand = this._mesh(this._sharedLimbGeos.hand, this.mat.skin);
     hand.position.y = -ARM_LLEN - HAND_H / 2;
     elbowGroup.add(hand);
 
@@ -216,7 +228,7 @@ export class PlayerAvatar {
     this.bodyGroup.add(legGroup);   // child of bodyGroup, NOT pelvisGroup
 
     // Upper leg (thigh) — hangs from hip pivot
-    const thigh = this._mesh(new THREE.BoxGeometry(LEG_W, KNEE_H, LEG_D), this.mat.pants);
+    const thigh = this._mesh(this._sharedLimbGeos.thigh, this.mat.pants);
     thigh.position.y = -KNEE_H / 2;
     legGroup.add(thigh);
 
@@ -227,18 +239,18 @@ export class PlayerAvatar {
     legGroup.add(kneeGroup);
 
     // Shin
-    const shin = this._mesh(new THREE.BoxGeometry(LEG_W * 0.88, SHIN_H, LEG_D * 0.88), this.mat.pants);
+    const shin = this._mesh(this._sharedLimbGeos.shin, this.mat.pants);
     shin.position.y = -SHIN_H / 2;
     kneeGroup.add(shin);
 
     // Ankle / Foot
     const ankleY = -SHIN_H;
-    const foot = this._mesh(new THREE.BoxGeometry(LEG_W * 0.90, FOOT_H, FOOT_L), this.mat.shoe);
+    const foot = this._mesh(this._sharedLimbGeos.foot, this.mat.shoe);
     foot.position.set(0, ankleY - FOOT_H / 2, -FOOT_L * 0.15);
     kneeGroup.add(foot);
 
     // Sole stripe
-    const sole = this._mesh(new THREE.BoxGeometry(LEG_W * 0.90, FOOT_H * 0.30, FOOT_L), this.mat.shoe_sole);
+    const sole = this._mesh(this._sharedLimbGeos.sole, this.mat.shoe_sole);
     sole.position.set(0, ankleY - FOOT_H * 0.85, -FOOT_L * 0.15);
     kneeGroup.add(sole);
 
@@ -267,7 +279,12 @@ export class PlayerAvatar {
 
   setSitting(sitWorldPos, sitYaw) {
     this.pose = 'sitting';
-    this.sitPos = sitWorldPos ? sitWorldPos.clone() : null;
+    if (sitWorldPos) {
+      if (!this.sitPos) this.sitPos = new THREE.Vector3();
+      this.sitPos.copy(sitWorldPos);
+    } else {
+      this.sitPos = null;
+    }
     this.sitYaw = sitYaw !== undefined ? sitYaw : 0;
     this.walkTimer = 0;
     this.idleTimer = 0;
@@ -303,10 +320,12 @@ export class PlayerAvatar {
       this._lerpRot(this.pelvisGroup,   ax, 0, dt);
       this._lerpRot(this.headGroup,     ax, 0, dt);
     });
-    // Pelvis Y bob back to HIP_Y
+    // Pelvis Y bob back to HIP_Y & clear torso breathing offset
     this.pelvisGroup.position.y = THREE.MathUtils.lerp(
       this.pelvisGroup.position.y, HIP_Y, Math.min(1, dt * 12)
     );
+    this.pelvisGroup.rotation.y = THREE.MathUtils.lerp(this.pelvisGroup.rotation.y, 0, Math.min(1, dt * 12));
+    this.torsoGroup.position.z = THREE.MathUtils.lerp(this.torsoGroup.position.z, 0, Math.min(1, dt * 12));
   }
 
   // ── Main update ───────────────────────────────────────────────────────────
@@ -360,22 +379,38 @@ export class PlayerAvatar {
   _animateClimb(dt) {
     this.walkTimer += dt * 7.5;
     const t = this.walkTimer;
+    this.pelvisGroup.position.y = HIP_Y;
+    this.pelvisGroup.rotation.set(0, 0, 0);
+    this.torsoGroup.position.z = 0;
+    this.bodyGroup.position.set(0, 0, 0);
+    this.headGroup.rotation.set(0, 0, 0);
     const legLift = Math.sin(t) * 0.55;
     this.leftLegGroup.rotation.x = 0.35 + legLift;
     this.rightLegGroup.rotation.x = 0.35 - legLift;
     this.leftKneeGroup.rotation.x = -0.65 - legLift * 0.4;
     this.rightKneeGroup.rotation.x = -0.65 + legLift * 0.4;
+    // Positive X rotation reaches arms forward & upward (-Z local) toward ladder rungs
     const armReach = Math.sin(t) * 0.45;
-    this.leftArmGroup.rotation.x = -1.75 - armReach;
-    this.rightArmGroup.rotation.x = -1.75 + armReach;
-    this.leftElbowGroup.rotation.x = -0.6;
-    this.rightElbowGroup.rotation.x = -0.6;
+    this.leftArmGroup.rotation.x = 1.75 + armReach;
+    this.rightArmGroup.rotation.x = 1.75 - armReach;
+    this.leftElbowGroup.rotation.x = 0.6;
+    this.rightElbowGroup.rotation.x = 0.6;
   }
 
   _animateWalk(dt) {
     this.idleTimer = 0;
     this.walkTimer += dt * 8.5;  // cadence
     const t = this.walkTimer;
+
+    // Reset any lingering sit/sleep offsets cleanly
+    this.pelvisGroup.position.y = THREE.MathUtils.lerp(this.pelvisGroup.position.y, HIP_Y, Math.min(1, dt * 14));
+    this.pelvisGroup.rotation.x = 0;
+    this.pelvisGroup.rotation.z = 0;
+    this.torsoGroup.position.z = THREE.MathUtils.lerp(this.torsoGroup.position.z, 0, Math.min(1, dt * 14));
+    this.leftLegGroup.rotation.z = 0;
+    this.rightLegGroup.rotation.z = 0;
+    this.leftArmGroup.rotation.z = 0;
+    this.rightArmGroup.rotation.z = 0;
 
     // Hip bob and lateral sway — applied to bodyGroup (keeps legs+torso together)
     const bob  = Math.abs(Math.sin(t * 2)) * 0.03 * s;

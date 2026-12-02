@@ -68,7 +68,7 @@ export const FURNITURE_SPECS = {
       floorElev: 1.50,
       seatCenter: [17.90, 21.10, 2.25],
       sitEyeElev: 3.95,
-      standPoint: [20.50, 21.10, 1.50],
+      standPoint: [19.75, 21.10, 1.50],
       box: [16.250, 19.000, 19.000, 23.200, 1.500, 3.400],
       yaw: -Math.PI / 2 // facing East into room
     },
@@ -80,7 +80,7 @@ export const FURNITURE_SPECS = {
       floorElev: 12.00,
       seatCenter: [18.55, 6.75, 12.80],
       sitEyeElev: 14.45,
-      standPoint: [20.80, 6.75, 12.00],
+      standPoint: [20.025, 6.75, 12.00],
       box: [16.800, 19.550, 3.500, 10.000, 12.000, 14.800],
       yaw: -Math.PI / 2 // facing East into room
     },
@@ -116,7 +116,7 @@ export const FURNITURE_SPECS = {
       floorElev: 1.50,
       seatCenter: [18.50, 12.50, 2.95],
       sitEyeElev: 5.15,
-      standPoint: [18.50, 11.20, 1.50],
+      standPoint: [18.50, 10.60, 1.50],
       box: [17.750, 19.250, 11.750, 13.250, 1.500, 3.100],
       yaw: 0 // facing North
     },
@@ -128,7 +128,7 @@ export const FURNITURE_SPECS = {
       floorElev: 1.50,
       seatCenter: [20.50, 12.50, 2.95],
       sitEyeElev: 5.15,
-      standPoint: [20.50, 11.20, 1.50],
+      standPoint: [20.50, 10.60, 1.50],
       box: [19.750, 21.250, 11.750, 13.250, 1.500, 3.100],
       yaw: 0
     },
@@ -164,7 +164,7 @@ export const FURNITURE_SPECS = {
       floorElev: 12.00,
       seatCenter: [18.75, 11.50, 13.45],
       sitEyeElev: 15.65,
-      standPoint: [18.75, 10.20, 12.00],
+      standPoint: [16.80, 11.40, 12.00],
       box: [18.000, 19.500, 10.750, 12.250, 12.000, 13.600],
       yaw: 0 // facing North
     },
@@ -357,14 +357,18 @@ class FurnitureAudio {
       const ctx = this.ensureContext();
       if (!ctx) return;
       const now = ctx.currentTime;
-      const bufSize = Math.floor(ctx.sampleRate * 0.45);
-      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.16));
+      if (!this._bedRustleBuf || this._bedRustleRate !== ctx.sampleRate) {
+        const bufSize = Math.floor(ctx.sampleRate * 0.45);
+        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.16));
+        }
+        this._bedRustleBuf = buf;
+        this._bedRustleRate = ctx.sampleRate;
       }
       const noise = ctx.createBufferSource();
-      noise.buffer = buf;
+      noise.buffer = this._bedRustleBuf;
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
       filter.frequency.setValueAtTime(1100, now);
@@ -386,14 +390,18 @@ class FurnitureAudio {
       const ctx = this.ensureContext();
       if (!ctx) return;
       const now = ctx.currentTime;
-      const bufSize = Math.floor(ctx.sampleRate * 0.35);
-      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.10));
+      if (!this._cushionSitBuf || this._cushionSitRate !== ctx.sampleRate) {
+        const bufSize = Math.floor(ctx.sampleRate * 0.35);
+        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.10));
+        }
+        this._cushionSitBuf = buf;
+        this._cushionSitRate = ctx.sampleRate;
       }
       const noise = ctx.createBufferSource();
-      noise.buffer = buf;
+      noise.buffer = this._cushionSitBuf;
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(260, now);
@@ -448,15 +456,19 @@ class FurnitureAudio {
       const now = ctx.currentTime;
       const duration = 3.4;
 
-      // 1. Dual white noise swirl (whoosh of rushing water)
-      const bufSize = Math.floor(ctx.sampleRate * duration);
-      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = Math.random() * 2 - 1;
+      // 1. Dual white noise swirl (cached buffer)
+      if (!this._flushBuf || this._flushRate !== ctx.sampleRate) {
+        const bufSize = Math.floor(ctx.sampleRate * duration);
+        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        this._flushBuf = buf;
+        this._flushRate = ctx.sampleRate;
       }
       const noise = ctx.createBufferSource();
-      noise.buffer = buf;
+      noise.buffer = this._flushBuf;
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
@@ -519,6 +531,23 @@ export class FurnitureManager {
 
     this.sleepFade = 0;
     this.sleepTargetFade = 0;
+    this._activePlayer = null;
+    this._activeAvatar = null;
+    this._activeUi = null;
+    this._mouse = new THREE.Vector2();
+    this._camDir = new THREE.Vector3();
+    this._tmpVec = new THREE.Vector3();
+    this._activeItems = [];
+    this._candidateMeshes = [];
+  }
+
+  _isVisibleInHierarchy(node) {
+    let cur = node;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
   }
 
   buildFurniture(scene) {
@@ -685,6 +714,27 @@ export class FurnitureManager {
     });
 
     // 3. Build Realistic Interactive Toilets with Contoured Lid, Seat & Prominent Flush
+    const sharedHitMat = this._sharedHitMat || (this._sharedHitMat = new THREE.MeshBasicMaterial({ visible: false }));
+    const cisternGeo = new THREE.BoxGeometry(1.35 * s, 1.45 * s, 0.52 * s);
+    const cisternLidGeo = new THREE.BoxGeometry(1.42 * s, 0.09 * s, 0.58 * s);
+    const btnBezelGeo = new THREE.CylinderGeometry(0.11 * s, 0.12 * s, 0.03 * s, 24);
+    const btnGeo = new THREE.CylinderGeometry(0.095 * s, 0.095 * s, 0.045 * s, 24);
+    const dividerGeo = new THREE.BoxGeometry(0.012 * s, 0.05 * s, 0.19 * s);
+    const dividerMat = new THREE.MeshBasicMaterial({ color: '#2C3E50' });
+    const btnHitGeo = new THREE.CylinderGeometry(0.20 * s, 0.20 * s, 0.30 * s, 16);
+    const baseGeo = new THREE.BoxGeometry(0.85 * s, 0.50 * s, 1.35 * s);
+    const bowlGeo = new THREE.CylinderGeometry(0.55 * s, 0.42 * s, 0.90 * s, 24);
+    const bowlWellGeo = new THREE.CylinderGeometry(0.42 * s, 0.26 * s, 0.60 * s, 20);
+    const bowlWellMat = new THREE.MeshStandardMaterial({
+      color: '#EBF5FB',
+      roughness: 0.15,
+      metalness: 0.05
+    });
+    const waterDiscGeo = new THREE.CircleGeometry(0.26 * s, 20);
+    const hingeBarGeo = new THREE.CylinderGeometry(0.025 * s, 0.025 * s, 0.45 * s, 16);
+    const seatGeo = createContouredSeatGeo(s);
+    const lidGeo = createContouredLidGeo(s);
+
     FURNITURE_SPECS.toilets.forEach(spec => {
       const group = new THREE.Group();
       group.name = `ToiletGroup_${spec.id}`;
@@ -700,54 +750,44 @@ export class FurnitureManager {
       // Y=0 is bathroom floor level; +Y is UP.
 
       // ── A. Cistern Tank & Cistern Lid ──
-      const cisternGeo = new THREE.BoxGeometry(1.35 * s, 1.45 * s, 0.52 * s);
       const cisternMesh = new THREE.Mesh(cisternGeo, sanitaryMat);
       cisternMesh.position.set(0, 1.45 * s, 0.30 * s);
       cisternMesh.castShadow = true;
       cisternMesh.receiveShadow = true;
       group.add(cisternMesh);
 
-      const cisternLidGeo = new THREE.BoxGeometry(1.42 * s, 0.09 * s, 0.58 * s);
       const cisternLidMesh = new THREE.Mesh(cisternLidGeo, sanitaryMat);
       cisternLidMesh.position.set(0, 2.22 * s, 0.30 * s);
       cisternLidMesh.castShadow = true;
       group.add(cisternLidMesh);
 
       // ── B. Prominent Chrome Dual Flush Button (Top of Cistern) ──
-      const btnBezelGeo = new THREE.CylinderGeometry(0.11 * s, 0.12 * s, 0.03 * s, 24);
       const btnBezelMesh = new THREE.Mesh(btnBezelGeo, chromeMat);
       btnBezelMesh.position.set(0, 2.28 * s, 0.32 * s);
       group.add(btnBezelMesh);
 
       // Dual push buttons (left half-flush, right full-flush)
-      const btnGeo = new THREE.CylinderGeometry(0.095 * s, 0.095 * s, 0.045 * s, 24);
       const btnMesh = new THREE.Mesh(btnGeo, chromeMat);
       btnMesh.position.set(0, 2.30 * s, 0.32 * s);
       btnMesh.name = `ToiletFlushBtn_${spec.id}`;
       group.add(btnMesh);
 
       // Center divider groove line on button
-      const dividerGeo = new THREE.BoxGeometry(0.012 * s, 0.05 * s, 0.19 * s);
-      const dividerMat = new THREE.MeshBasicMaterial({ color: '#2C3E50' });
       const dividerMesh = new THREE.Mesh(dividerGeo, dividerMat);
       dividerMesh.position.set(0, 2.305 * s, 0.32 * s);
       group.add(dividerMesh);
 
       // Generous hit collider for the flush button
-      const btnHitGeo = new THREE.CylinderGeometry(0.20 * s, 0.20 * s, 0.30 * s, 16);
-      const btnHitMat = new THREE.MeshBasicMaterial({ visible: false });
-      const btnHitMesh = new THREE.Mesh(btnHitGeo, btnHitMat);
+      const btnHitMesh = new THREE.Mesh(btnHitGeo, sharedHitMat);
       btnHitMesh.position.set(0, 2.31 * s, 0.32 * s);
       group.add(btnHitMesh);
 
       // ── C. Bowl Pedestal & Contoured Ceramic Body ──
-      const baseGeo = new THREE.BoxGeometry(0.85 * s, 0.50 * s, 1.35 * s);
       const baseMesh = new THREE.Mesh(baseGeo, sanitaryMat);
       baseMesh.position.set(0, 0.25 * s, 1.25 * s);
       baseMesh.castShadow = true;
       group.add(baseMesh);
 
-      const bowlGeo = new THREE.CylinderGeometry(0.55 * s, 0.42 * s, 0.90 * s, 24);
       const bowlMesh = new THREE.Mesh(bowlGeo, sanitaryMat);
       bowlMesh.scale.set(1.0, 1.0, 1.35); // oval bowl
       bowlMesh.position.set(0, 0.90 * s, 1.35 * s);
@@ -756,18 +796,11 @@ export class FurnitureManager {
       group.add(bowlMesh);
 
       // ── D. Inner Bowl Cavity & Swirling Flush Water Disc ──
-      const bowlWellGeo = new THREE.CylinderGeometry(0.42 * s, 0.26 * s, 0.60 * s, 20);
-      const bowlWellMat = new THREE.MeshStandardMaterial({
-        color: '#EBF5FB',
-        roughness: 0.15,
-        metalness: 0.05
-      });
       const bowlWellMesh = new THREE.Mesh(bowlWellGeo, bowlWellMat);
       bowlWellMesh.scale.set(1.0, 1.0, 1.30);
       bowlWellMesh.position.set(0, 1.08 * s, 1.35 * s);
       group.add(bowlWellMesh);
 
-      const waterDiscGeo = new THREE.CircleGeometry(0.26 * s, 20);
       const bowlWaterMesh = new THREE.Mesh(waterDiscGeo, waterMat);
       bowlWaterMesh.rotation.x = -Math.PI / 2;
       bowlWaterMesh.position.set(0, 0.82 * s, 1.35 * s);
@@ -780,20 +813,17 @@ export class FurnitureManager {
       group.add(hingePivot);
 
       // Chrome hinge bracket pin
-      const hingeBarGeo = new THREE.CylinderGeometry(0.025 * s, 0.025 * s, 0.45 * s, 16);
       const hingeBarMesh = new THREE.Mesh(hingeBarGeo, chromeMat);
       hingeBarMesh.rotation.z = Math.PI / 2;
       hingePivot.add(hingeBarMesh);
 
       // Contoured Seat Ring: smooth rounded porcelain with central oval hole
-      const seatGeo = createContouredSeatGeo(s);
       const seatMesh = new THREE.Mesh(seatGeo, sanitaryMat);
       seatMesh.position.set(0, 1.38 * s, 0.65 * s);
       seatMesh.castShadow = true;
       group.add(seatMesh);
 
       // ── F. Contoured Circular/D-Shaped Toilet Lid Cover (Matches Seat) ──
-      const lidGeo = createContouredLidGeo(s);
       const lidMesh = new THREE.Mesh(lidGeo, sanitaryMat);
       // In hinge local space, sits above seat ring and tilts back with hinge
       lidMesh.position.set(0, 0.038 * s, 0);
@@ -895,6 +925,9 @@ export class FurnitureManager {
     if (this.collision && item.colliderId) {
       this.collision.setColliderDisabled(item.colliderId, true);
     }
+    this._activePlayer = player;
+    this._activeAvatar = avatar;
+    this._activeUi = ui;
 
     if (item.type === 'bed') {
       this.activeState = 'sleeping';
@@ -941,6 +974,9 @@ export class FurnitureManager {
     this.activeState = 'none';
     this.activeItem = null;
     this.sleepTargetFade = 0;
+    this._activePlayer = null;
+    this._activeAvatar = null;
+    this._activeUi = null;
 
     if (avatar) {
       avatar.setStanding();
@@ -948,6 +984,16 @@ export class FurnitureManager {
 
     player.position.copy(item.standPosition);
     player.feetElevation = item.standFloorElev;
+    if (this.collision) {
+      const [cleanX, cleanZ] = this.collision.resolveWallCollisions(
+        player.position.x,
+        player.position.z,
+        player.config.radius,
+        player.feetElevation
+      );
+      player.position.x = cleanX;
+      player.position.z = cleanZ;
+    }
     player.velocityY = 0;
     player.isGrounded = true;
 
@@ -997,13 +1043,15 @@ export class FurnitureManager {
   }
 
   handleOrbitClick(event, camera) {
-    const mouse = new THREE.Vector2(
+    this._mouse.set(
       (event.clientX / window.innerWidth) * 2 - 1,
       -(event.clientY / window.innerHeight) * 2 + 1
     );
-    this.raycaster.setFromCamera(mouse, camera);
+    this.raycaster.far = Infinity;
+    this.raycaster.setFromCamera(this._mouse, camera);
 
-    const activeMeshes = this.interactiveMeshes.filter(m => m.parent && m.parent.visible);
+    const activeMeshes = this.interactiveMeshes.filter(m => this._isVisibleInHierarchy(m));
+    if (activeMeshes.length === 0) return;
     const intersects = this.raycaster.intersectObjects(activeMeshes, true);
 
     if (intersects.length > 0) {
@@ -1024,8 +1072,13 @@ export class FurnitureManager {
     // 1. Animate toilet lids & swirling flush water disc
     this.items.forEach(item => {
       if (item.type === 'toilet') {
-        item.currentAngle = THREE.MathUtils.lerp(item.currentAngle, item.targetAngle, delta * 9.0);
-        item.lidPivot.rotation.x = item.currentAngle;
+        if (Math.abs(item.currentAngle - item.targetAngle) > 0.001) {
+          item.currentAngle = THREE.MathUtils.lerp(item.currentAngle, item.targetAngle, Math.min(1.0, delta * 9.0));
+          if (Math.abs(item.currentAngle - item.targetAngle) <= 0.001) {
+            item.currentAngle = item.targetAngle;
+          }
+          item.lidPivot.rotation.x = item.currentAngle;
+        }
 
         if (item.isFlushing) {
           item.flushTime += delta;
@@ -1051,6 +1104,7 @@ export class FurnitureManager {
 
       // Check if player is seated on toilet and looking at the flush button / cistern
       if (this.activeState === 'sitting' && this.activeItem.type === 'toilet' && camera) {
+        this.raycaster.far = 12 * s;
         this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
         const flushMeshes = [
           this.activeItem.btnHitMesh,
@@ -1089,95 +1143,102 @@ export class FurnitureManager {
         this.isDirectHit = false;
         this.targetedDistance = Infinity;
         this.promptLabel = null;
-        if (ui && !isOtherTargeted) ui.hideInteractionPrompt();
+        if (ui && showPrompt && !isOtherTargeted) ui.hideInteractionPrompt();
       }
       return;
     }
 
     const reach = 7.5 * s;
-    const activeItems = this.items.filter(item => {
-      const distToBox = item.box3.distanceToPoint(playerPosition);
-      return distToBox <= reach;
-    });
+    const activeItems = this._activeItems;
+    const candidateMeshes = this._candidateMeshes;
+    activeItems.length = 0;
+    candidateMeshes.length = 0;
+
+    for (let i = 0; i < this.items.length; i++) {
+      const item = this.items[i];
+      if (item.group && !this._isVisibleInHierarchy(item.group)) continue;
+      if (item.hitMesh && !this._isVisibleInHierarchy(item.hitMesh)) continue;
+      if (item.box3.distanceToPoint(playerPosition) <= reach) {
+        activeItems.push(item);
+        if (item.type === 'toilet') {
+          candidateMeshes.push(
+            item.btnHitMesh,
+            item.btnMesh,
+            item.cisternLidMesh,
+            item.lidMesh,
+            item.seatMesh,
+            item.bowlMesh
+          );
+        } else {
+          candidateMeshes.push(item.hitMesh);
+        }
+      }
+    }
 
     let bestItem = null;
     let bestAction = null;
     let closestDist = Infinity;
     let isDirectHit = false;
 
-    // Reticle raycast against all sub-meshes
-    this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
-    const candidateMeshes = [];
-    activeItems.forEach(item => {
-      if (item.type === 'toilet') {
-        // Individual visual meshes only (NO giant enclosing hit box!)
-        candidateMeshes.push(
-          item.btnHitMesh,
-          item.btnMesh,
-          item.cisternLidMesh,
-          item.lidMesh,
-          item.seatMesh,
-          item.bowlMesh
-        );
-      } else {
-        candidateMeshes.push(item.hitMesh);
-      }
-    });
+    if (candidateMeshes.length > 0) {
+      // Reticle raycast against all visible sub-meshes
+      this.raycaster.far = 12 * s;
+      this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
+      const intersects = this.raycaster.intersectObjects(candidateMeshes, false);
 
-    const intersects = this.raycaster.intersectObjects(candidateMeshes, false);
-
-    if (intersects.length > 0) {
-      const hit = intersects[0];
-      const hitObj = hit.object;
-      const fData = hitObj.userData;
-      if (fData && fData.furniture && hit.distance <= reach) {
-        const item = fData.furniture;
-        bestItem = item;
-        closestDist = hit.distance;
-        isDirectHit = true;
-
-        if (item.type === 'toilet') {
-          const tType = fData.targetType;
-          if (tType === 'toilet_flush') {
-            bestAction = 'flush';
-          } else if (tType === 'toilet_lid') {
-            bestAction = item.isLidOpen ? 'close_lid' : 'open_lid';
-          } else if (tType === 'toilet_seat' || tType === 'toilet_bowl') {
-            bestAction = item.isLidOpen ? 'sit' : 'open_lid';
-          } else {
-            bestAction = item.isLidOpen ? 'close_lid' : 'open_lid';
-          }
-        } else if (item.type === 'bed') {
-          bestAction = 'sleep';
-        } else if (item.type === 'chair') {
-          bestAction = 'sit';
-        }
-      }
-    }
-
-    // Look angle fallback only if raycast didn't hit any candidate directly
-    if (!bestItem && activeItems.length > 0) {
-      const camDir = new THREE.Vector3();
-      camera.getWorldDirection(camDir);
-
-      activeItems.forEach(item => {
-        const toItem = new THREE.Vector3().subVectors(item.worldCenter, camera.position);
-        const dist = toItem.length();
-        toItem.normalize();
-        const dot = camDir.dot(toItem);
-        if (dot > 0.82 && dist <= 5.5 * s && dist < closestDist) {
-          closestDist = dist;
+      if (intersects.length > 0) {
+        const hit = intersects[0];
+        const hitObj = hit.object;
+        const fData = hitObj.userData;
+        if (fData && fData.furniture && hit.distance <= reach) {
+          const item = fData.furniture;
           bestItem = item;
-          isDirectHit = false;
+          closestDist = hit.distance;
+          isDirectHit = true;
+
           if (item.type === 'toilet') {
-            bestAction = item.isLidOpen ? 'sit' : 'open_lid';
+            const tType = fData.targetType;
+            if (tType === 'toilet_flush') {
+              bestAction = 'flush';
+            } else if (tType === 'toilet_lid') {
+              bestAction = item.isLidOpen ? 'close_lid' : 'open_lid';
+            } else if (tType === 'toilet_seat' || tType === 'toilet_bowl') {
+              bestAction = item.isLidOpen ? 'sit' : 'open_lid';
+            } else {
+              bestAction = item.isLidOpen ? 'close_lid' : 'open_lid';
+            }
           } else if (item.type === 'bed') {
             bestAction = 'sleep';
           } else if (item.type === 'chair') {
             bestAction = 'sit';
           }
         }
-      });
+      }
+
+      // Look angle fallback only if raycast didn't hit any candidate directly
+      if (!bestItem) {
+        camera.getWorldDirection(this._camDir);
+
+        for (let i = 0; i < activeItems.length; i++) {
+          const item = activeItems[i];
+          this._tmpVec.subVectors(item.worldCenter, camera.position);
+          const dist = this._tmpVec.length();
+          if (dist > 0.0001) this._tmpVec.divideScalar(dist);
+          const dot = this._camDir.dot(this._tmpVec);
+          if (dot > 0.82 && dist <= 5.5 * s && dist < closestDist) {
+            closestDist = dist;
+            bestItem = item;
+            isDirectHit = false;
+            if (item.type === 'toilet') {
+              bestAction = item.isLidOpen ? 'sit' : 'open_lid';
+            } else if (item.type === 'bed') {
+              bestAction = 'sleep';
+            } else if (item.type === 'chair') {
+              bestAction = 'sit';
+            }
+          }
+        }
+      }
     }
 
     this.targetedItem = bestItem;
@@ -1209,16 +1270,22 @@ export class FurnitureManager {
     }
     this.promptLabel = label;
 
-    if (ui && !isOtherTargeted) {
-      if (this.promptLabel && showPrompt) {
+    if (ui && showPrompt && !isOtherTargeted) {
+      if (this.promptLabel) {
         ui.showInteractionPrompt(this.promptLabel);
-      } else if (!isOtherTargeted) {
+      } else {
         ui.hideInteractionPrompt();
       }
     }
   }
 
   setFloorFilter(filter) {
+    if (this.activeState !== 'none' && this.activeItem && this._activePlayer) {
+      const stillVisible = (filter === 'all') || (this.activeItem.floor === filter);
+      if (!stillVisible) {
+        this.leaveItem(this._activePlayer, this._activeAvatar, null, this._activeUi);
+      }
+    }
     this.items.forEach(item => {
       const isVisible = (filter === 'all') || (item.floor === filter);
       if (item.group) {

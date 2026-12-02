@@ -17,7 +17,7 @@ export const GROUND_FLOOR_DATA = {
     x: 1.60,
     y_spec: 3.75, // Gate landing
     elev: 0.00,
-    yaw: Math.PI / 2 // Facing East towards the entrance steps
+    yaw: -Math.PI / 2 // Facing Entrance Porch & Steps (+X)
   },
 
   // Box Solids (Structural + Overrides O1-O5)
@@ -191,7 +191,6 @@ export const GROUND_FLOOR_DATA = {
     { label: '🛋️ Central Lobby', roomKey: 'lobby', x: 20.0, y_spec: 17.0, elev: 1.5 },
     { label: '🪜 Stair South Passage', roomKey: 'stairs_passage', x: 28.0, y_spec: 2.0, elev: 1.5 },
     { label: '🪜 Foot of Stair Flight', roomKey: 'stairs_foot', x: 32.0, y_spec: 4.5, elev: 2.3 },
-    { label: '🪜 Top Stair Landing (+12\')', roomKey: 'stairs_top', x: 32.0, y_spec: 14.0, elev: 12.0 },
     { label: '🚪 North Hallway', roomKey: 'north_hallway', x: 36.0, y_spec: 16.9, elev: 1.5 },
     { label: '🚿 North Washroom', roomKey: 'north_bath', x: 37.5, y_spec: 21.0, elev: 1.5 },
     { label: '📦 Storeroom', roomKey: 'storeroom', x: 45.0, y_spec: 19.0, elev: 1.5 },

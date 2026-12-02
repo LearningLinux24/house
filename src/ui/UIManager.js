@@ -26,6 +26,7 @@ export class UIManager {
 
       // Top-Right Minimap
       minimapCanvas: document.getElementById('minimap-canvas'),
+      minimapTitle: document.querySelector('.minimap-title'),
 
       // Keybinds Modal & Badge (Desktop)
       keybindsModal: document.getElementById('keybinds-modal'),
@@ -57,11 +58,16 @@ export class UIManager {
       bottomStatusFps: document.getElementById('status-fps')
     };
 
-    // Minimap context & scaling
+    // Minimap context, static layer cache & DOM dirty-check state
     if (this.elements.minimapCanvas) {
       this.minimapCtx = this.elements.minimapCanvas.getContext('2d');
     }
     this.zones = options.zones || [];
+    this._minimapBgCache = new Map();
+    this._hudCache = {};
+    this._promptVisibleState = null;
+    this._lastPromptText = '';
+    this._lastToastAtMs = 0;
 
     // State tracking
     this.roofVisible = true;
@@ -75,6 +81,7 @@ export class UIManager {
     this.onToggleView = options.onToggleView || (() => {});
     this.onToggleRoof = options.onToggleRoof || (() => {});
     this.onToggleLabels = options.onToggleLabels || (() => {});
+    this.onTogglePrompts = options.onTogglePrompts || (() => {});
     this.onToggleFurniture = options.onToggleFurniture || (() => {});
     this.onFloorFilter = options.onFloorFilter || (() => {});
     this.onReset = options.onReset || (() => {});
@@ -137,7 +144,7 @@ export class UIManager {
 
     if (this.elements.btnTogglePrompts) {
       this.elements.btnTogglePrompts.addEventListener('click', () => {
-        if (this.callbacks.onTogglePrompts) this.callbacks.onTogglePrompts();
+        this.onTogglePrompts();
       });
     }
 
@@ -234,18 +241,23 @@ export class UIManager {
     this.onToggleKeybinds(false);
   }
 
+  _setTextIfChanged(key, el, text) {
+    if (!el || this._hudCache[key] === text) return;
+    this._hudCache[key] = text;
+    el.textContent = text;
+  }
+
   updateHUD(roomName, x, y_spec, elev, fps = 60, cameraYaw = 0) {
     const s = WORLD_SCALE;
-    if (this.elements.hudRoom) this.elements.hudRoom.textContent = roomName;
-    if (this.elements.hudFloor) {
-      if (elev >= 22.0 * s) {
-        this.elements.hudFloor.textContent = 'Terrace Level';
-      } else if (elev >= 11.5 * s) {
-        this.elements.hudFloor.textContent = 'First Floor';
-      } else {
-        this.elements.hudFloor.textContent = 'Ground Floor';
-      }
+    this._setTextIfChanged('hudRoom', this.elements.hudRoom, roomName);
+    let floorText = 'Ground Floor';
+    if (elev >= 18.0 * s) {
+      floorText = 'Terrace Level';
+    } else if (elev >= 6.5 * s) {
+      floorText = 'First Floor';
     }
+    this._setTextIfChanged('hudFloor', this.elements.hudFloor, floorText);
+
     // Normalise to architectural plan coordinates (feet)
     const normX = x / s;
     const normY = y_spec / s;
@@ -258,26 +270,22 @@ export class UIManager {
     const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
     const cardinal = dirs[Math.round(deg / 45) % 8];
 
-    if (this.elements.bottomStatusRoom) this.elements.bottomStatusRoom.textContent = `📍 ${roomName}`;
-    if (this.elements.bottomStatusCoords) this.elements.bottomStatusCoords.textContent = `X: ${normX.toFixed(1)}' | Y: ${normY.toFixed(1)}' | Facing: ${cardinal} (${Math.round(deg)}°)`;
-    if (this.elements.bottomStatusElev) this.elements.bottomStatusElev.textContent = `Elev: ${normElev.toFixed(1)}'`;
-    if (this.elements.bottomStatusFps) this.elements.bottomStatusFps.textContent = `${Math.round(fps)} FPS`;
+    this._setTextIfChanged('statusRoom', this.elements.bottomStatusRoom, `📍 ${roomName}`);
+    this._setTextIfChanged('statusCoords', this.elements.bottomStatusCoords, `X: ${normX.toFixed(1)}' | Y: ${normY.toFixed(1)}' | Facing: ${cardinal} (${Math.round(deg)}°)`);
+    this._setTextIfChanged('statusElev', this.elements.bottomStatusElev, `Elev: ${normElev.toFixed(1)}'`);
+    this._setTextIfChanged('statusFps', this.elements.bottomStatusFps, `${Math.round(fps)} FPS`);
   }
 
-  updateMinimap(playerX, playerY_spec, cameraYaw = 0, playerElev = 0) {
-    if (!this.minimapCtx) return;
-    const ctx = this.minimapCtx;
-    const width = 150;
-    const height = 120;
-    const s = WORLD_SCALE;
-
-    const isFirstFloor = playerElev >= 11.0 * s;
-    const minimapTitle = document.querySelector('.minimap-title');
-    if (minimapTitle) {
-      minimapTitle.textContent = isFirstFloor ? '1F PLAN' : 'GF PLAN';
+  _getMinimapBackground(floorKey, width, height) {
+    if (this._minimapBgCache.has(floorKey)) {
+      return this._minimapBgCache.get(floorKey);
     }
 
-    ctx.clearRect(0, 0, width, height);
+    const bg = document.createElement('canvas');
+    bg.width = width;
+    bg.height = height;
+    const ctx = bg.getContext('2d');
+    const s = WORLD_SCALE;
 
     // Plot: X: -0.75*s to 50.0*s (span 50.75*s), Y: -0.75*s to 24.0*s (span 24.75*s)
     const scaleX = width / (50.75 * s);
@@ -297,45 +305,67 @@ export class UIManager {
       ctx.stroke();
     }
 
-    // Draw architectural rooms for active floor only
-    this.zones.forEach(r => {
-      if (!r.bounds) return;
-      const isZoneF1 = r.id.startsWith('F');
-      if (isFirstFloor !== isZoneF1) return;
-
-      const [xmin, xmax, ymin, ymax] = r.bounds;
-      const rx = (xmin + 0.75 * s) * scaleX;
-      const ry = (24.0 * s - ymax) * scaleY;
-      const rw = (xmax - xmin) * scaleX;
-      const rh = (ymax - ymin) * scaleY;
-
-      // Fill room zone
-      if (r.id === 'Z2' || r.id === 'F1' || r.id === 'F2') {
-        ctx.fillStyle = 'rgba(79, 122, 50, 0.35)'; // Garden or Balcony
-      } else {
-        ctx.fillStyle = 'rgba(51, 65, 85, 0.45)';
-      }
-      ctx.fillRect(rx, ry, rw, rh);
-
-      // Room outline
+    if (floorKey === 'ter') {
+      // Open Terrace Deck footprint (14.5'..49.25' x 0'..23.25')
+      const tx = (14.5 * s + 0.75 * s) * scaleX;
+      const ty = (24.0 * s - 23.25 * s) * scaleY;
+      const tw = (49.25 - 14.5) * s * scaleX;
+      const th = 23.25 * s * scaleY;
+      ctx.fillStyle = 'rgba(79, 122, 50, 0.28)';
+      ctx.fillRect(tx, ty, tw, th);
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
       ctx.lineWidth = 1;
-      ctx.strokeRect(rx, ry, rw, rh);
-    });
+      ctx.strokeRect(tx, ty, tw, th);
+
+      // Draw F15 Terrace Gym & Yoga Studio
+      const gym = this.zones.find(r => r.id === 'F15');
+      if (gym && gym.bounds) {
+        const [xmin, xmax, ymin, ymax] = gym.bounds;
+        const rx = (xmin + 0.75 * s) * scaleX;
+        const ry = (24.0 * s - ymax) * scaleY;
+        const rw = (xmax - xmin) * scaleX;
+        const rh = (ymax - ymin) * scaleY;
+        ctx.fillStyle = 'rgba(51, 65, 85, 0.55)';
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
+      }
+    } else {
+      // Draw architectural rooms for active floor only ('gf' or '1f')
+      this.zones.forEach(r => {
+        if (!r.bounds) return;
+        const isZoneF1 = r.id.startsWith('F') && r.id !== 'F15';
+        const wantF1 = floorKey === '1f';
+        if (wantF1 !== isZoneF1) return;
+
+        const [xmin, xmax, ymin, ymax] = r.bounds;
+        const rx = (xmin + 0.75 * s) * scaleX;
+        const ry = (24.0 * s - ymax) * scaleY;
+        const rw = (xmax - xmin) * scaleX;
+        const rh = (ymax - ymin) * scaleY;
+
+        if (r.id === 'Z2' || r.id === 'F1' || r.id === 'F2') {
+          ctx.fillStyle = 'rgba(79, 122, 50, 0.35)';
+        } else {
+          ctx.fillStyle = 'rgba(51, 65, 85, 0.45)';
+        }
+        ctx.fillRect(rx, ry, rw, rh);
+
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(rx, ry, rw, rh);
+      });
+    }
 
     // Outer plot perimeter
     ctx.strokeStyle = 'rgba(245, 158, 11, 0.4)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(0, 0, width, height);
 
-    // ── Architectural Compass Rose (East-Facing Layout) ────────────────────
-    // Right = North (Mandir), Down = East (Street), Left = South (Garden), Up = West (Backyard)
+    // Architectural Compass Rose
     const ccx = 18;
     const ccy = 18;
     const cr = 8;
-
     ctx.save();
-    // Circular backing
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.beginPath();
     ctx.arc(ccx, ccy, cr + 4, 0, Math.PI * 2);
@@ -344,7 +374,6 @@ export class UIManager {
     ctx.lineWidth = 0.8;
     ctx.stroke();
 
-    // Crosshair axes
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
     ctx.beginPath();
     ctx.moveTo(ccx - cr, ccy);
@@ -353,8 +382,7 @@ export class UIManager {
     ctx.lineTo(ccx, ccy + cr);
     ctx.stroke();
 
-    // North Needle (Pointing Right towards Mandir / Spec +X)
-    ctx.fillStyle = '#38bdf8'; // Bright cyan
+    ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
     ctx.moveTo(ccx, ccy - 2);
     ctx.lineTo(ccx + cr + 1, ccy);
@@ -362,8 +390,7 @@ export class UIManager {
     ctx.closePath();
     ctx.fill();
 
-    // East Needle (Pointing Down towards Street / Spec -Y)
-    ctx.fillStyle = '#f59e0b'; // Amber
+    ctx.fillStyle = '#f59e0b';
     ctx.beginPath();
     ctx.moveTo(ccx - 2, ccy);
     ctx.lineTo(ccx, ccy + cr + 1);
@@ -371,28 +398,38 @@ export class UIManager {
     ctx.closePath();
     ctx.fill();
 
-    // Direction Cardinal Letters
     ctx.font = 'bold 7px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-
-    // N at Right
     ctx.fillStyle = '#38bdf8';
     ctx.fillText('N', ccx + cr + 5, ccy);
-
-    // E at Bottom
     ctx.fillStyle = '#f59e0b';
     ctx.fillText('E', ccx, ccy + cr + 5);
-
-    // W at Top
     ctx.fillStyle = '#94a3b8';
     ctx.fillText('W', ccx, ccy - cr - 4);
-
-    // S at Left
-    ctx.fillStyle = '#94a3b8';
     ctx.fillText('S', ccx - cr - 4, ccy);
-
     ctx.restore();
+
+    this._minimapBgCache.set(floorKey, bg);
+    return bg;
+  }
+
+  updateMinimap(playerX, playerY_spec, cameraYaw = 0, playerElev = 0) {
+    if (!this.minimapCtx) return;
+    const ctx = this.minimapCtx;
+    const width = 150;
+    const height = 120;
+    const s = WORLD_SCALE;
+
+    const floorKey = playerElev >= 18.0 * s ? 'ter' : (playerElev >= 6.5 * s ? '1f' : 'gf');
+    const titleLabel = floorKey === 'ter' ? 'TERRACE' : (floorKey === '1f' ? '1F PLAN' : 'GF PLAN');
+    this._setTextIfChanged('minimapTitle', this.elements.minimapTitle, titleLabel);
+
+    const bg = this._getMinimapBackground(floorKey, width, height);
+    ctx.drawImage(bg, 0, 0);
+
+    const scaleX = width / (50.75 * s);
+    const scaleY = height / (24.75 * s);
 
     // Player position
     const px = (playerX + 0.75 * s) * scaleX;
@@ -401,27 +438,26 @@ export class UIManager {
     // Viewing direction indicator cone
     ctx.save();
     ctx.translate(px, py);
-    // Three.js yaw to minimap 2D angle (spec Y up is -py)
     const mapAngle = -cameraYaw - Math.PI / 2;
     ctx.rotate(mapAngle);
-
     ctx.fillStyle = 'rgba(245, 158, 11, 0.3)';
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.arc(0, 0, 14, -Math.PI / 4, Math.PI / 4);
     ctx.closePath();
     ctx.fill();
-
     ctx.restore();
 
-    // Player center dot
+    // Player center halo + dot (no shadowBlur for crisp 60 FPS canvas compositing)
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
+    ctx.beginPath();
+    ctx.arc(px, py, 6.0, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = '#f59e0b';
-    ctx.shadowColor = '#f59e0b';
-    ctx.shadowBlur = 6;
     ctx.beginPath();
     ctx.arc(px, py, 3.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.shadowBlur = 0;
   }
 
   setMode(isOrbitMode) {
@@ -486,13 +522,20 @@ export class UIManager {
 
   showInteractionPrompt(text) {
     if (this.elements.interactionPrompt && this.elements.interactionLabel) {
-      this.elements.interactionLabel.textContent = text;
-      this.elements.interactionPrompt.style.display = 'flex';
+      if (this._lastPromptText !== text) {
+        this._lastPromptText = text;
+        this.elements.interactionLabel.textContent = text;
+      }
+      if (this._promptVisibleState !== true) {
+        this._promptVisibleState = true;
+        this.elements.interactionPrompt.style.display = 'flex';
+      }
     }
   }
 
   hideInteractionPrompt() {
-    if (this.elements.interactionPrompt) {
+    if (this.elements.interactionPrompt && this._promptVisibleState !== false) {
+      this._promptVisibleState = false;
       this.elements.interactionPrompt.style.display = 'none';
     }
   }
@@ -517,7 +560,11 @@ export class UIManager {
     }
     this.toastEl.textContent = text;
     this.toastEl.classList.remove('visible');
-    void this.toastEl.offsetWidth; // Force DOM reflow to restart CSS animation
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this._lastToastAtMs > 120) {
+      void this.toastEl.offsetWidth; // Rate-limited DOM reflow to restart CSS animation
+    }
+    this._lastToastAtMs = now;
     this.toastEl.classList.add('visible');
 
     clearTimeout(this.toastTimer);

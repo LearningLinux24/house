@@ -48,12 +48,36 @@ export class FitoutBuilder {
 
     this.furnitureVisible = true;
     this.televisions = [];
+    this._sharedMats = new Map();
+    this._lightSlotsTemp = [];
+    this._staticBatches = null;
+  }
+
+  _sharedMat(key, factory) {
+    if (!this._sharedMats.has(key)) {
+      this._sharedMats.set(key, factory());
+    }
+    return this._sharedMats.get(key);
+  }
+
+  _addStaticToBatch(category, floorKey, obj) {
+    const cat = this.groups[category] ? category : 'furniture';
+    const floor = floorKey || 'first_floor';
+    const key = `${cat}|${floor}`;
+    if (!this._staticBatches) this._staticBatches = new Map();
+    if (!this._staticBatches.has(key)) {
+      const batch = new THREE.Group();
+      batch.name = `FitoutBatch_${cat}_${floor}`;
+      batch.userData = { floor };
+      this._staticBatches.set(key, { category: cat, group: batch });
+    }
+    this._staticBatches.get(key).group.add(obj);
   }
 
   buildFitout(fitoutData, fansData = [], lightsData = []) {
-    const railingBatchByFloor = new Map();
+    this._staticBatches = new Map();
 
-    // 1. Build box-based fitout items
+    // 1. Build box-based fitout items and bucket static items per (category, floor)
     fitoutData.forEach(item => {
       const mesh = this.createFitoutMesh(item);
       if (!mesh) return;
@@ -62,50 +86,15 @@ export class FitoutBuilder {
         mesh.userData.floor = item.floor;
       }
 
-      // Automatically batch multi-part static furniture/appliances by material to lock 60 FPS on integrated GPUs
-      if (
-        mesh.isGroup &&
-        item.id !== 'LOB-08' &&
-        item.id !== 'LB-08' &&
-        item.id !== 'MD-02' &&
-        item.id !== 'MD-03' &&
-        item.id !== 'MD-04'
-      ) {
-        mergeGroupByMaterial(mesh, { copyUserData: true });
-      }
-
-      // Batch repetitive static steel railings, floor grates & ladder bars per floor
-      if (
-        mesh.isMesh &&
-        (item.type === 'railing' || item.type === 'ladder' || item.type === 'ladder_rung') &&
-        !item.id?.startsWith('TER-GYM-LADDER-BRKT')
-      ) {
-        const floorKey = item.floor || 'first_floor';
-        if (!railingBatchByFloor.has(floorKey)) {
-          const batch = new THREE.Group();
-          batch.name = `RailingBatch_${floorKey}`;
-          batch.userData = { floor: floorKey };
-          railingBatchByFloor.set(floorKey, batch);
-        }
-        railingBatchByFloor.get(floorKey).add(mesh);
+      const cat = item.category || 'furniture';
+      if (item.id === 'LOB-08' || item.id === 'LB-08') {
+        this.allFitoutObjects.push(mesh);
+        (this.groups[cat] || this.groups.furniture).add(mesh);
         return;
       }
 
-      this.allFitoutObjects.push(mesh);
-      const cat = item.category || 'furniture';
-
-      if (this.groups[cat]) {
-        this.groups[cat].add(mesh);
-      } else {
-        this.groups.furniture.add(mesh);
-      }
+      this._addStaticToBatch(cat, mesh.userData.floor || 'first_floor', mesh);
     });
-
-    for (const batch of railingBatchByFloor.values()) {
-      mergeGroupByMaterial(batch, { copyUserData: true });
-      this.allFitoutObjects.push(batch);
-      this.groups.furniture.add(batch);
-    }
 
     // 2. Build ceiling fans (detailed 3D assemblies)
     fansData.forEach(fanSpec => {
@@ -125,12 +114,21 @@ export class FitoutBuilder {
     // 4. Add non-blocking Typical Indian Home Showcase staging accents (rugs, wall art, toran, Tulsi Vrindavan)
     this._buildIndianShowcaseAccents();
 
-    // Initialize fixed pool of 6 active point lights (5 interior rooms + 1 Mandir/TV slot)
+    // Merge static fitout once per (category, floor) excluding animated mandir/diya flames
+    const excludeFlames = new Set(this.mandirFlames);
+    for (const { category, group } of this._staticBatches.values()) {
+      mergeGroupByMaterial(group, { excludeMeshes: excludeFlames, copyUserData: true });
+      this.allFitoutObjects.push(group);
+      (this.groups[category] || this.groups.furniture).add(group);
+    }
+    this._staticBatches = null;
+
+    // Initialize fixed pool of 6 active point lights on rootGroup so hiding luminaire panels keeps lighting active
     for (let i = 0; i < this.maxActiveLights; i++) {
       const pl = new THREE.PointLight(0xfff1d6, 0, 22 * WORLD_SCALE, 2.0);
       pl.visible = true;
       pl.name = `PooledPointLight_${i}`;
-      this.groups.lighting.add(pl);
+      this.rootGroup.add(pl);
       this.lightPool.push(pl);
     }
 
@@ -440,7 +438,7 @@ export class FitoutBuilder {
     if (!isGlass && item.category !== 'lighting' && item.category !== 'electrical') {
       mesh.receiveShadow = true;
       if (item.category === 'furniture' || item.category === 'doors' || item.category === 'vehicles') {
-        const isTiny = (sizeX < 0.08 * s && sizeZ < 0.08 * s) || (sizeX < 0.08 * s && sizeY < 0.08 * s) || (sizeY < 0.08 * s && sizeZ < 0.08 * s);
+        const isTiny = (sizeX <= 0.085 * s && sizeZ <= 0.085 * s) || (sizeX <= 0.085 * s && sizeY <= 0.085 * s) || (sizeY <= 0.085 * s && sizeZ <= 0.085 * s);
         if (!isTiny) {
           mesh.castShadow = true;
         }
@@ -508,13 +506,15 @@ export class FitoutBuilder {
       const bladeMesh = new THREE.Mesh(bladeGeo, bladeMat);
       bladeMesh.position.set(0.30 + bladeLength / 2, 0, 0);
       bladeMesh.rotation.x = 0.08; // subtle fan blade pitch
-      bladeMesh.castShadow = true;
+      bladeMesh.castShadow = false;
       bladeHolder.add(bladeMesh);
 
       bladeAssembly.add(bladeHolder);
     }
 
+    mergeGroupByMaterial(bladeAssembly);
     root.add(bladeAssembly);
+    mergeGroupByMaterial(root, { excludeMeshes: new Set([bladeAssembly]) });
 
     root.scale.set(s, s, s);
     root.position.set(spec.cx, 0, -spec.cy_spec);
@@ -579,45 +579,69 @@ export class FitoutBuilder {
     return { mesh: panelGroup };
   }
 
+  _isNodeVisibleInHierarchy(node) {
+    let cur = node;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
+  }
+
   update(delta, cameraPos, tvGlowLight = null) {
-    // 1. Rotate ceiling fan blades
+    // 1. Rotate visible ceiling fan blades
     if (this.groups.fans.visible) {
       const spinSpeed = 3.2;
-      this.fans.forEach(fan => {
-        fan.bladeGroup.rotation.y += delta * spinSpeed;
-      });
+      for (let i = 0; i < this.fans.length; i++) {
+        const fan = this.fans[i];
+        if (fan.root.visible) {
+          fan.bladeGroup.rotation.y += delta * spinSpeed;
+        }
+      }
     }
 
-    // 2. Gentle organic flicker for Mandir oil lamp flames
+    // 2. Gentle organic flicker for visible Mandir oil lamp flames
     if (this.mandirFlames.length > 0) {
       this.mandirAnimTime += delta;
       for (let i = 0; i < this.mandirFlames.length; i++) {
         const f = this.mandirFlames[i];
+        if (!this._isNodeVisibleInHierarchy(f)) continue;
         const flicker = 0.92 + 0.14 * Math.sin(this.mandirAnimTime * 9.5 + i * 2.1) * Math.cos(this.mandirAnimTime * 5.7 + i);
         f.scale.set(1, flicker, 1);
       }
     }
 
-    // 3. Fixed-size 6-PointLight Pool Assignment (slots 0..4 rooms + slot 5 TV accent)
+    // 3. Fixed-size 6-PointLight Pool Assignment (zero-alloc top-K scan, slots 0..4 rooms + slot 5 TV accent)
     if (cameraPos && this.lightSources.length > 0) {
       this.lightUpdateTimer += delta;
       if (this.lightUpdateTimer >= 0.08) {
         this.lightUpdateTimer = 0;
 
         const roomSlots = tvGlowLight ? this.maxActiveLights - 1 : this.maxActiveLights;
-        const candidateSources = (this.currentFloorFilter && this.currentFloorFilter !== 'all')
-          ? this.lightSources.filter(s => !s.floor || s.floor === this.currentFloorFilter)
-          : this.lightSources;
+        const filter = this.currentFloorFilter;
+        const checkFloor = Boolean(filter && filter !== 'all');
+        const top = this._lightSlotsTemp;
+        top.length = 0;
 
-        for (let i = 0; i < candidateSources.length; i++) {
-          const src = candidateSources[i];
-          src._distSq = src.position.distanceToSquared(cameraPos);
+        for (let i = 0; i < this.lightSources.length; i++) {
+          const src = this.lightSources[i];
+          if (checkFloor && src.floor && src.floor !== filter) continue;
+          const dSq = src.position.distanceToSquared(cameraPos);
+          src._distSq = dSq;
+
+          if (top.length < roomSlots || dSq < top[top.length - 1]._distSq) {
+            let pos = top.length < roomSlots ? top.length : top.length - 1;
+            while (pos > 0 && dSq < top[pos - 1]._distSq) {
+              top[pos] = top[pos - 1];
+              pos--;
+            }
+            top[pos] = src;
+          }
         }
-        candidateSources.sort((a, b) => a._distSq - b._distSq);
 
-        const count = Math.min(roomSlots, candidateSources.length);
+        const count = top.length;
         for (let i = 0; i < count; i++) {
-          const src = candidateSources[i];
+          const src = top[i];
           const pl = this.lightPool[i];
           pl.position.copy(src.position);
           pl.color.set(src.color);
@@ -646,6 +670,7 @@ export class FitoutBuilder {
 
   setFloorFilter(filter) {
     this.currentFloorFilter = filter;
+    this.lightUpdateTimer = 1.0;
     this.allFitoutObjects.forEach(obj => {
       const floor = obj.userData?.floor;
       if (!floor) return;
@@ -701,10 +726,10 @@ export class FitoutBuilder {
     group.position.set(posX, posY, posZ);
     group.userData = item;
 
-    const whiteMat = this.materials.get('M-SANITARY-WHITE') || new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.2 });
-    const chromeMat = this.materials.get('M-CHROME') || new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.15, metalness: 0.9 });
-    const darkGreyMat = this.materials.get('M-STEEL-GREY') || new THREE.MeshStandardMaterial({ color: 0x2e3236, roughness: 0.4 });
-    const ssMat = this.materials.get('M-STEEL-SS') || new THREE.MeshStandardMaterial({ color: 0x9098a0, roughness: 0.25, metalness: 0.85 });
+    const whiteMat = this.materials.get('M-SANITARY-WHITE');
+    const chromeMat = this.materials.get('M-CHROME');
+    const darkGreyMat = this.materials.get('M-STEEL-GREY');
+    const ssMat = this.materials.get('M-STEEL-SS');
 
     // 1. Main Casing Body
     const bodyGeo = new THREE.BoxGeometry(sizeX * 0.98, sizeY * 0.88, sizeZ * 0.94);
@@ -738,7 +763,7 @@ export class FitoutBuilder {
 
     // 4. Upper Control Fascia
     const fasciaGeo = new THREE.BoxGeometry(sizeX * 0.96, sizeY * 0.20, sizeZ * 0.02);
-    const fasciaMat = new THREE.MeshStandardMaterial({ color: 0x1c2024, roughness: 0.3, metalness: 0.3 });
+    const fasciaMat = this._sharedMat('wm_fascia', () => new THREE.MeshStandardMaterial({ color: 0x1c2024, roughness: 0.3, metalness: 0.3 }));
     const fascia = new THREE.Mesh(fasciaGeo, fasciaMat);
     fascia.position.set(0, sizeY * 0.33, -sizeZ * 0.485);
     group.add(fascia);
@@ -747,42 +772,42 @@ export class FitoutBuilder {
     const drawerGeo = new THREE.BoxGeometry(sizeX * 0.30, sizeY * 0.14, sizeZ * 0.02);
     const drawer = new THREE.Mesh(drawerGeo, whiteMat);
     drawer.position.set(-sizeX * 0.30, sizeY * 0.33, -sizeZ * 0.495);
+    group.add(drawer);
     const drawerHandleGeo = new THREE.BoxGeometry(sizeX * 0.18, sizeY * 0.02, sizeZ * 0.015);
     const drawerHandle = new THREE.Mesh(drawerHandleGeo, darkGreyMat);
-    drawerHandle.position.set(0, -sizeY * 0.045, -sizeZ * 0.01);
-    drawer.add(drawerHandle);
-    group.add(drawer);
+    drawerHandle.position.set(-sizeX * 0.30, sizeY * 0.33 - sizeY * 0.045, -sizeZ * 0.505);
+    group.add(drawerHandle);
 
     // Rotary cycle selector knob (center)
     const knobGeo = new THREE.CylinderGeometry(sizeX * 0.06, sizeX * 0.06, sizeZ * 0.03, 24);
     knobGeo.rotateX(Math.PI / 2);
     const knob = new THREE.Mesh(knobGeo, chromeMat);
     knob.position.set(0, sizeY * 0.33, -sizeZ * 0.50);
-    const pipGeo = new THREE.BoxGeometry(sizeX * 0.008, sizeY * 0.02, sizeZ * 0.01);
-    const pipMat = new THREE.MeshBasicMaterial({ color: 0x00d2ff });
-    const pip = new THREE.Mesh(pipGeo, pipMat);
-    pip.position.set(0, sizeY * 0.02, -sizeZ * 0.015);
-    knob.add(pip);
     group.add(knob);
+    const pipGeo = new THREE.BoxGeometry(sizeX * 0.008, sizeY * 0.02, sizeZ * 0.01);
+    const pipMat = this._sharedMat('wm_pip', () => new THREE.MeshBasicMaterial({ color: 0x00d2ff }));
+    const pip = new THREE.Mesh(pipGeo, pipMat);
+    pip.position.set(0, sizeY * 0.35, -sizeZ * 0.515);
+    group.add(pip);
 
     // Digital LED display screen (right)
     const displayGeo = new THREE.BoxGeometry(sizeX * 0.28, sizeY * 0.12, sizeZ * 0.01);
-    const displayMat = new THREE.MeshStandardMaterial({
+    const displayMat = this._sharedMat('wm_display', () => new THREE.MeshStandardMaterial({
       color: 0x040e14,
       roughness: 0.1,
       emissive: 0x003b46,
       emissiveIntensity: 0.5
-    });
+    }));
     const display = new THREE.Mesh(displayGeo, displayMat);
     display.position.set(sizeX * 0.30, sizeY * 0.34, -sizeZ * 0.495);
+    group.add(display);
 
     // Glowing cyan readout segment
     const ledGeo = new THREE.PlaneGeometry(sizeX * 0.18, sizeY * 0.045);
-    const ledMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+    const ledMat = this._sharedMat('wm_led', () => new THREE.MeshBasicMaterial({ color: 0x00f0ff }));
     const led = new THREE.Mesh(ledGeo, ledMat);
-    led.position.set(0, 0, sizeZ * 0.006);
-    display.add(led);
-    group.add(display);
+    led.position.set(sizeX * 0.30, sizeY * 0.34, -sizeZ * 0.489);
+    group.add(led);
 
     // 5. Front Porthole Door & Drum Assembly
     const doorY = -sizeY * 0.08;
@@ -1166,7 +1191,6 @@ export class FitoutBuilder {
       group.add(handle);
     });
 
-    mergeGroupByMaterial(group);
     return group;
   }
 
@@ -1234,17 +1258,8 @@ export class FitoutBuilder {
     group.name = `BathroomBasin_${item.id}`;
     group.position.set(posX, posY, posZ);
 
-    const ceramicMat = new THREE.MeshStandardMaterial({
-      color: 0xf7f9fc,
-      roughness: 0.14,
-      metalness: 0.03,
-      envMapIntensity: 1.05
-    });
-    const chromeMat = this.materials.get('M-CHROME') || new THREE.MeshStandardMaterial({
-      color: 0xe8eaed,
-      metalness: 0.95,
-      roughness: 0.08
-    });
+    const ceramicMat = this.materials.get('M-SANITARY-WHITE');
+    const chromeMat = this.materials.get('M-CHROME');
 
     const isVanity = item.id === 'HW-03';
     const bowlH = sizeY;
@@ -1361,12 +1376,7 @@ export class FitoutBuilder {
     group.name = `BasinPedestal_${item.id}`;
     group.position.set(posX, posY, posZ);
 
-    const ceramicMat = new THREE.MeshStandardMaterial({
-      color: 0xfafcff,
-      roughness: 0.12,
-      metalness: 0.04,
-      envMapIntensity: 1.1
-    });
+    const ceramicMat = this.materials.get('M-SANITARY-WHITE');
 
     // Sculpted continuous LatheGeometry pedestal (flared stepped base -> tapered entasis column -> capital cradle)
     const pedProfile = [
@@ -1503,21 +1513,13 @@ export class FitoutBuilder {
     group.name = `DiningChair_${item.id}`;
     group.position.set(posX, posY, posZ);
 
-    const woodMat = this.materials.get('M-WOOD-DARK') || new THREE.MeshStandardMaterial({
-      color: 0x2b1d14,
-      roughness: 0.38,
-      metalness: 0.05
-    });
-    const cushionMat = new THREE.MeshStandardMaterial({
+    const woodMat = this.materials.get('M-WOOD-DARK');
+    const cushionMat = this._sharedMat('chair_cushion', () => new THREE.MeshStandardMaterial({
       color: 0xefeae1,
       roughness: 0.75,
       metalness: 0.02
-    });
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xd4af37,
-      metalness: 0.85,
-      roughness: 0.20
-    });
+    }));
+    const brassMat = this.materials.get('M-BRASS');
 
     let backrestSide = '-Z';
     if (
@@ -1552,23 +1554,23 @@ export class FitoutBuilder {
     // 1. Four Tapered Wooden Legs with Brass Glides
     const lx = sizeX / 2 - legW;
     const lz = sizeZ / 2 - legW;
+    const legGeo = new THREE.CylinderGeometry(legW * 0.45, legW * 0.30, legH, 8);
+    const glideGeo = new THREE.CylinderGeometry(legW * 0.32, legW * 0.32, legH * 0.06, 12);
     [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]].forEach(([px, pz]) => {
-      const legGeo = new THREE.CylinderGeometry(legW * 0.45, legW * 0.30, legH, 8);
       const legMesh = new THREE.Mesh(legGeo, woodMat);
       legMesh.position.set(px, -totalH / 2 + legH / 2, pz);
       legMesh.castShadow = true;
       group.add(legMesh);
 
-      const glideGeo = new THREE.CylinderGeometry(legW * 0.32, legW * 0.32, legH * 0.06, 12);
       const glideMesh = new THREE.Mesh(glideGeo, brassMat);
       glideMesh.position.set(px, -totalH / 2 + legH * 0.03, pz);
       group.add(glideMesh);
     });
 
     // Leg Stretchers
+    const stretcherGeo = new THREE.BoxGeometry(sizeX * 0.70, legW * 0.5, legW * 0.4);
     [-lz, lz].forEach(pz => {
-      const rGeo = new THREE.BoxGeometry(sizeX * 0.70, legW * 0.5, legW * 0.4);
-      const rMesh = new THREE.Mesh(rGeo, woodMat);
+      const rMesh = new THREE.Mesh(stretcherGeo, woodMat);
       rMesh.position.set(0, -totalH / 2 + legH * 0.40, pz);
       group.add(rMesh);
     });
@@ -1838,35 +1840,31 @@ export class FitoutBuilder {
     group.name = `Television_${item.id}`;
     group.position.set(posX, posY, posZ);
 
-    const metalFrameMat = new THREE.MeshStandardMaterial({
+    const metalFrameMat = this._sharedMat('tv_frame', () => new THREE.MeshStandardMaterial({
       color: 0x141416,
       metalness: 0.85,
       roughness: 0.25
-    });
-    const chassisMat = new THREE.MeshStandardMaterial({
+    }));
+    const chassisMat = this._sharedMat('tv_chassis', () => new THREE.MeshStandardMaterial({
       color: 0x1c1c1f,
       metalness: 0.30,
       roughness: 0.65
-    });
-    const oledGlassMat = new THREE.MeshPhysicalMaterial({
+    }));
+    const oledGlassMat = this._sharedMat('tv_oled', () => new THREE.MeshPhysicalMaterial({
       color: 0x07090d,
       roughness: 0.04,
       metalness: 0.15,
       clearcoat: 1.0,
       clearcoatRoughness: 0.04
-    });
-    const speakerMat = new THREE.MeshStandardMaterial({
+    }));
+    const speakerMat = this._sharedMat('tv_speaker', () => new THREE.MeshStandardMaterial({
       color: 0x18181c,
       roughness: 0.70
-    });
-    const chromeMat = new THREE.MeshStandardMaterial({
-      color: 0xdedede,
-      metalness: 0.95,
-      roughness: 0.10
-    });
-    const ledMat = new THREE.MeshBasicMaterial({
+    }));
+    const chromeMat = this.materials.get('M-CHROME');
+    const ledMat = this._sharedMat('tv_led', () => new THREE.MeshBasicMaterial({
       color: 0x00e5ff
-    });
+    }));
 
     // 1. Heavy-duty Dual-Arm Articulating Wall Mount (Back at +sizeX / 2 against East wall)
     const wallPlateGeo = new THREE.BoxGeometry(0.015 * s, sizeY * 0.40, sizeZ * 0.35);
@@ -1958,29 +1956,17 @@ export class FitoutBuilder {
     group.name = `TVCabinet_${item.id}`;
     group.position.set(posX, posY, posZ);
 
-    const woodMat = this.materials.get('M-LAMINATE-WALNUT') || new THREE.MeshStandardMaterial({
-      color: 0x3d281a,
-      roughness: 0.40,
-      metalness: 0.05
-    });
-    const darkWoodMat = new THREE.MeshStandardMaterial({
-      color: 0x22160e,
-      roughness: 0.50,
-      metalness: 0.05
-    });
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xd4af37,
-      metalness: 0.85,
-      roughness: 0.20
-    });
-    const consoleAccMat = new THREE.MeshStandardMaterial({
+    const woodMat = this.materials.get('M-LAMINATE-WALNUT');
+    const darkWoodMat = this.materials.get('M-WOOD-DARK');
+    const brassMat = this.materials.get('M-BRASS');
+    const consoleAccMat = this._sharedMat('console_acc', () => new THREE.MeshStandardMaterial({
       color: 0x161618,
       roughness: 0.35,
       metalness: 0.40
-    });
-    const ledMat = new THREE.MeshBasicMaterial({
+    }));
+    const ledMat = this._sharedMat('console_led', () => new THREE.MeshBasicMaterial({
       color: 0x00ff88
-    });
+    }));
 
     const legH = sizeY * 0.24;
     const bodyH = sizeY - legH;
@@ -2102,13 +2088,13 @@ export class FitoutBuilder {
       const handleMesh = new THREE.Mesh(handleBarGeo, brassMat);
       handleMesh.position.set(-sizeX / 2 - 0.025 * s, bodyY, pz);
       handleMesh.castShadow = true;
-      [-sideW * 0.16, sideW * 0.16].forEach(oz => {
-        const standoffGeo = new THREE.BoxGeometry(0.02 * s, 0.015 * s, 0.015 * s);
-        const standoff = new THREE.Mesh(standoffGeo, brassMat);
-        standoff.position.set(0.01 * s, 0, oz);
-        handleMesh.add(standoff);
-      });
       group.add(handleMesh);
+      const standoffGeo = new THREE.BoxGeometry(0.02 * s, 0.015 * s, 0.015 * s);
+      [-sideW * 0.16, sideW * 0.16].forEach(oz => {
+        const standoff = new THREE.Mesh(standoffGeo, brassMat);
+        standoff.position.set(-sizeX / 2 - 0.015 * s, bodyY, pz + oz);
+        group.add(standoff);
+      });
     });
 
     return group;
@@ -2131,21 +2117,21 @@ export class FitoutBuilder {
     group.userData = item;
 
     // Materials: Traditional Rich Teak Wood, Dark Rosewood & Polished Temple Brass
-    const teakMat = new THREE.MeshStandardMaterial({
+    const teakMat = this._sharedMat('mandir_teak', () => new THREE.MeshStandardMaterial({
       color: 0x482410,
       roughness: 0.52,
       metalness: 0.04
-    });
-    const darkTeakMat = new THREE.MeshStandardMaterial({
+    }));
+    const darkTeakMat = this._sharedMat('mandir_dark_teak', () => new THREE.MeshStandardMaterial({
       color: 0x2e1407,
       roughness: 0.62,
       metalness: 0.03
-    });
-    const goldMat = new THREE.MeshStandardMaterial({
+    }));
+    const goldMat = this._sharedMat('mandir_gold', () => new THREE.MeshStandardMaterial({
       color: 0xdfaa33,
       roughness: 0.22,
       metalness: 0.88
-    });
+    }));
     const brassMat = this.materials.get('M-BRASS') || goldMat;
 
     // Load Holy Mandir Image Texture (/images/mandir.jpg)
@@ -2222,10 +2208,10 @@ export class FitoutBuilder {
        hw, -hh, 0  // 3: Bottom-Right
     ]);
     const uvs = new Float32Array([
-      0, 1, // 0: TL
-      1, 1, // 1: TR
-      0, 0, // 2: BL
-      1, 0  // 3: BR
+      1, 1, // 0: (-hw,+hh) is viewer's screen right when looking towards +Z South wall
+      0, 1, // 1: (+hw,+hh) is viewer's screen left
+      1, 0, // 2: (-hw,-hh)
+      0, 0  // 3: (+hw,-hh)
     ]);
     const indices = [0, 1, 2, 1, 3, 2];
     photoGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -2427,11 +2413,11 @@ export class FitoutBuilder {
     aarti.position.set(photoWidth * 0.20, stepTopY + 0.0175 * s, accZ);
     group.add(aarti);
 
-    const flameMat = new THREE.MeshStandardMaterial({
+    const flameMat = this._sharedMat('mandir_flame', () => new THREE.MeshStandardMaterial({
       color: 0xffe680,
       emissive: 0xff5500,
       emissiveIntensity: 3.0
-    });
+    }));
     const flameGeo = new THREE.ConeGeometry(0.022 * s, 0.065 * s, 8);
     const flame = new THREE.Mesh(flameGeo, flameMat);
     flame.position.set(photoWidth * 0.20, stepTopY + 0.065 * s, accZ);
@@ -2459,7 +2445,6 @@ export class FitoutBuilder {
       flicker: true
     });
 
-    mergeGroupByMaterial(group, { excludeMeshes: new Set(this.mandirFlames) });
     return group;
   }
 
@@ -2777,10 +2762,10 @@ export class FitoutBuilder {
     group.position.set(posX, posY, posZ);
     group.userData = item;
 
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x252a32, roughness: 0.35, metalness: 0.78 });
+    const steelMat = this._sharedMat('gym_steel', () => new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.36, metalness: 0.78 }));
     const chromeMat = this.materials.get('M-CHROME');
-    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.62, metalness: 0.06 });
-    const stitchMat = new THREE.MeshStandardMaterial({ color: 0xc93b2b, roughness: 0.5 });
+    const leatherMat = this._sharedMat('gym_leather', () => new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.62, metalness: 0.06 }));
+    const stitchMat = this._sharedMat('gym_red', () => new THREE.MeshStandardMaterial({ color: 0xc93b2b, roughness: 0.45 }));
 
     // Heavy wide floor stabilizers with rubber feet
     [-sizeZ * 0.38, sizeZ * 0.38].forEach(pz => {
@@ -2852,10 +2837,10 @@ export class FitoutBuilder {
     group.position.set(posX, posY, posZ);
     group.userData = item;
 
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.38, metalness: 0.76 });
+    const steelMat = this._sharedMat('gym_steel', () => new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.36, metalness: 0.78 }));
     const weightMat = this.materials.get('M-TYRE-BLACK');
     const chromeMat = this.materials.get('M-CHROME');
-    const ringMat = new THREE.MeshStandardMaterial({ color: 0xd9483b, roughness: 0.4 });
+    const ringMat = this._sharedMat('gym_red', () => new THREE.MeshStandardMaterial({ color: 0xc93b2b, roughness: 0.45 }));
 
     // Heavy twin A-frame uprights & floor footplates
     [-sizeZ * 0.46, sizeZ * 0.46].forEach(sz => {
@@ -2870,9 +2855,13 @@ export class FitoutBuilder {
     });
 
     // Three progressive angled saddle shelves + Hex rubber dumbbells
+    const shelfGeo = new THREE.BoxGeometry(sizeX * 0.78, 0.05 * s, sizeZ * 0.94);
+    const handleGeo = new THREE.CylinderGeometry(0.022 * s, 0.022 * s, sizeX * 0.48, 8);
+    handleGeo.rotateZ(Math.PI / 2);
+
     for (let tier = 0; tier < 3; tier++) {
       const tierY = -sizeY * 0.30 + tier * (sizeY * 0.30);
-      const shelfMesh = new THREE.Mesh(new THREE.BoxGeometry(sizeX * 0.78, 0.05 * s, sizeZ * 0.94), steelMat);
+      const shelfMesh = new THREE.Mesh(shelfGeo, steelMat);
       shelfMesh.position.set(0, tierY, 0);
       shelfMesh.rotation.z = -0.18;
       shelfMesh.castShadow = true;
@@ -2881,8 +2870,7 @@ export class FitoutBuilder {
       const numPairs = 5;
       for (let p = 0; p < numPairs; p++) {
         const dZ = -sizeZ * 0.38 + (p / (numPairs - 1)) * (sizeZ * 0.76);
-        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022 * s, 0.022 * s, sizeX * 0.48, 8), chromeMat);
-        handle.rotation.z = Math.PI / 2;
+        const handle = new THREE.Mesh(handleGeo, chromeMat);
         handle.position.set(0, tierY + 0.09 * s, dZ);
         group.add(handle);
 
@@ -2891,6 +2879,7 @@ export class FitoutBuilder {
         const wThick = 0.065 * s;
         const hexGeo = new THREE.CylinderGeometry(wRadius, wRadius, wThick, 6);
         hexGeo.rotateZ(Math.PI / 2);
+        const accentGeo = new THREE.TorusGeometry(wRadius * 0.65, 0.008 * s, 6, 12);
 
         [-sizeX * 0.20, sizeX * 0.20].forEach(hx => {
           const head = new THREE.Mesh(hexGeo, weightMat);
@@ -2898,7 +2887,7 @@ export class FitoutBuilder {
           head.castShadow = true;
           group.add(head);
 
-          const accent = new THREE.Mesh(new THREE.TorusGeometry(wRadius * 0.65, 0.008 * s, 6, 12), ringMat);
+          const accent = new THREE.Mesh(accentGeo, ringMat);
           accent.rotation.y = Math.PI / 2;
           accent.position.set(hx + (hx < 0 ? -wThick * 0.52 : wThick * 0.52), tierY + 0.09 * s, dZ);
           group.add(accent);
@@ -2924,13 +2913,13 @@ export class FitoutBuilder {
     group.position.set(posX, posY, posZ);
     group.userData = item;
 
-    const mat = this.materials.get(item.material) || new THREE.MeshStandardMaterial({
+    const mat = this.materials.get(item.material) || this._sharedMat('yoga_fallback', () => new THREE.MeshStandardMaterial({
       color: 0x5c3877,
       roughness: 0.92
-    });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xf1e6d2, roughness: 0.85 });
-    const corkMat = new THREE.MeshStandardMaterial({ color: 0xc2935b, roughness: 0.88 });
-    const bolsterMat = new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.9 });
+    }));
+    const trimMat = this._sharedMat('yoga_trim', () => new THREE.MeshStandardMaterial({ color: 0xf1e6d2, roughness: 0.85 }));
+    const corkMat = this._sharedMat('yoga_cork', () => new THREE.MeshStandardMaterial({ color: 0xc2935b, roughness: 0.88 }));
+    const bolsterMat = this._sharedMat('yoga_bolster', () => new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.9 }));
 
     // Woven textured mat body with subtle alignment border stripe
     const matMesh = new THREE.Mesh(new THREE.BoxGeometry(sizeX, sizeY, sizeZ), mat);
@@ -3144,7 +3133,6 @@ export class FitoutBuilder {
       }
     }
 
-    mergeGroupByMaterial(group);
     return group;
   }
 
@@ -3166,23 +3154,40 @@ export class FitoutBuilder {
     const housingMat = this.materials.get('M-STEEL-GREY') || this.materials.get('M-STEEL-SS');
     const cowlMat = this.materials.get('M-STEEL-SS');
     const bladeMat = this.materials.get('M-ALU-FRAME');
+    const shroudMat = this._sharedMat('ventilator_shroud', () => {
+      const m = housingMat.clone();
+      m.side = THREE.DoubleSide;
+      return m;
+    });
 
-    // Outer mounting collar / sleeve
-    const frameGeo = new THREE.BoxGeometry(sizeX, sizeY, sizeZ);
-    const frameMesh = new THREE.Mesh(frameGeo, housingMat);
-    frameMesh.castShadow = true;
-    frameMesh.receiveShadow = true;
-    group.add(frameMesh);
+    // Hollow 4-bar mounting perimeter sleeve so louvers & blades remain visible inside
+    const isXAligned = sizeX > sizeZ; // Wall runs along X vs along Y
+    const sleeveT = 0.08 * s;
+    const spanW = isXAligned ? sizeX : sizeZ;
+    const depthD = isXAligned ? sizeZ : sizeX;
+    const addSleeveBar = (w, h, lx, ly) => {
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(isXAligned ? w : depthD, h, isXAligned ? depthD : w),
+        housingMat
+      );
+      bar.position.set(isXAligned ? lx : 0, ly, isXAligned ? 0 : lx);
+      bar.castShadow = true;
+      bar.receiveShadow = true;
+      group.add(bar);
+    };
+    addSleeveBar(spanW, sleeveT, 0, sizeY / 2 - sleeveT / 2);
+    addSleeveBar(spanW, sleeveT, 0, -sizeY / 2 + sleeveT / 2);
+    addSleeveBar(sleeveT, sizeY - sleeveT * 2, -spanW / 2 + sleeveT / 2, 0);
+    addSleeveBar(sleeveT, sizeY - sleeveT * 2, spanW / 2 - sleeveT / 2, 0);
 
     // Weather louvers / slats across the vent opening
     const louverCount = 5;
-    const isXAligned = sizeX > sizeZ; // Wall runs along X vs along Y
-    const louverLen = (isXAligned ? sizeX : sizeZ) * 0.92;
-    const louverThick = 0.05 * s;
-    const louverWidth = 0.28 * s;
+    const louverLen = Math.max(0.2 * s, spanW - sleeveT * 2.2);
+    const louverThick = 0.035 * s;
+    const louverWidth = Math.min(0.22 * s, depthD * 0.65);
 
     for (let i = 0; i < louverCount; i++) {
-      const ly = -sizeY / 2 + (sizeY / (louverCount + 1)) * (i + 1);
+      const ly = -sizeY / 2 + sleeveT + ((sizeY - sleeveT * 2) / (louverCount + 1)) * (i + 1);
       const louverGeo = isXAligned
         ? new THREE.BoxGeometry(louverLen, louverThick, louverWidth)
         : new THREE.BoxGeometry(louverWidth, louverThick, louverLen);
@@ -3194,16 +3199,16 @@ export class FitoutBuilder {
       group.add(louverMesh);
     }
 
-    // Circular Exhaust Fan Cowling with spinning blades
-    const fanRadius = Math.min(sizeX, sizeY, sizeZ) * 0.42;
-    const cowlDepth = (isXAligned ? sizeZ : sizeX) * 1.15;
-    const cowlGeo = new THREE.CylinderGeometry(fanRadius, fanRadius, cowlDepth, 24);
+    // Open-ended circular exhaust shroud cowl exposing central hub & blades
+    const fanRadius = Math.min(spanW - sleeveT * 2, sizeY - sleeveT * 2) * 0.44;
+    const cowlDepth = depthD * 0.72;
+    const cowlGeo = new THREE.CylinderGeometry(fanRadius, fanRadius, cowlDepth, 24, 1, true);
     if (isXAligned) {
       cowlGeo.rotateX(Math.PI / 2);
     } else {
       cowlGeo.rotateZ(Math.PI / 2);
     }
-    const cowlMesh = new THREE.Mesh(cowlGeo, housingMat);
+    const cowlMesh = new THREE.Mesh(cowlGeo, shroudMat);
     group.add(cowlMesh);
 
     // Fan Hub and 4 aerodynamic blades
@@ -3216,13 +3221,13 @@ export class FitoutBuilder {
     fanBladesGroup.add(hubMesh);
 
     const bladeLen = fanRadius * 0.72;
+    const bGeo = new THREE.BoxGeometry(
+      isXAligned ? bladeLen : 0.04 * s,
+      bladeLen,
+      isXAligned ? 0.04 * s : bladeLen
+    );
     for (let b = 0; b < 4; b++) {
       const angle = (b * Math.PI) / 2;
-      const bGeo = new THREE.BoxGeometry(
-        isXAligned ? bladeLen : 0.04 * s,
-        bladeLen,
-        isXAligned ? 0.04 * s : bladeLen
-      );
       const bMesh = new THREE.Mesh(bGeo, bladeMat);
       if (isXAligned) {
         bMesh.position.set(Math.cos(angle) * (bladeLen / 2), Math.sin(angle) * (bladeLen / 2), 0);
@@ -3236,7 +3241,9 @@ export class FitoutBuilder {
     group.add(fanBladesGroup);
 
     // Architectural edge accent for crisp definition
-    const edgeGeo = new THREE.EdgesGeometry(frameGeo);
+    const outlineTmpGeo = new THREE.BoxGeometry(sizeX, sizeY, sizeZ);
+    const edgeGeo = new THREE.EdgesGeometry(outlineTmpGeo);
+    outlineTmpGeo.dispose();
     const edgeMat = this.materials.getEdgeMaterial();
     const edgeMesh = new THREE.LineSegments(edgeGeo, edgeMat);
     group.add(edgeMesh);
@@ -3354,11 +3361,13 @@ export class FitoutBuilder {
       return m;
     };
 
-    // 4-sided anodized dark bronze aluminum outer frame
-    makeBox(span, frameBar, frameDepth, aluMat, 0, sizeY / 2 - frameBar / 2, 0, true);
-    makeBox(span, frameBar, frameDepth, aluMat, 0, -sizeY / 2 + frameBar / 2, 0, true);
-    makeBox(frameBar, sizeY - frameBar * 2, frameDepth, aluMat, -span / 2 + frameBar / 2, 0, 0, true);
-    makeBox(frameBar, sizeY - frameBar * 2, frameDepth, aluMat, span / 2 - frameBar / 2, 0, 0, true);
+    // 4-sided anodized dark bronze aluminum outer frame (skip when separate FRM items define TER-GYM framing)
+    if (!item.id.startsWith('TER-GYM')) {
+      makeBox(span, frameBar, frameDepth, aluMat, 0, sizeY / 2 - frameBar / 2, 0, true);
+      makeBox(span, frameBar, frameDepth, aluMat, 0, -sizeY / 2 + frameBar / 2, 0, true);
+      makeBox(frameBar, sizeY - frameBar * 2, frameDepth, aluMat, -span / 2 + frameBar / 2, 0, 0, true);
+      makeBox(frameBar, sizeY - frameBar * 2, frameDepth, aluMat, span / 2 - frameBar / 2, 0, 0, true);
+    }
 
     if (item.type === 'ventilator') {
       // Tilted frosted glass louver blades (3..5 blades) + steel bird guard rails
@@ -3394,7 +3403,9 @@ export class FitoutBuilder {
         const pane = makeBox(sashW, innerH, 0.02 * s, glassMat, sashX, 0, sashZ, false);
         pane.castShadow = false;
       });
-      makeBox(0.05 * s, innerH, frameDepth * 0.55, aluMat, 0, 0, 0, false);
+      if (!item.id.startsWith('TER-GYM')) {
+        makeBox(0.05 * s, innerH, frameDepth * 0.55, aluMat, 0, 0, 0, false);
+      }
 
       // 3. Classic Indian Mild-Steel Exterior Safety Grill (for GF & 1F house windows)
       if (!item.id.startsWith('TER-GYM')) {
@@ -3415,7 +3426,6 @@ export class FitoutBuilder {
       }
     }
 
-    mergeGroupByMaterial(group);
     return group;
   }
 
@@ -3525,7 +3535,6 @@ export class FitoutBuilder {
       group.add(bolster);
     }
 
-    mergeGroupByMaterial(group);
     return group;
   }
 
@@ -3596,7 +3605,6 @@ export class FitoutBuilder {
       group.add(part);
     }
 
-    mergeGroupByMaterial(group);
     return group;
   }
 
@@ -3654,7 +3662,6 @@ export class FitoutBuilder {
       group.add(knob);
     }
 
-    mergeGroupByMaterial(group);
     return group;
   }
 
@@ -3668,7 +3675,7 @@ export class FitoutBuilder {
 
     const mirrorMat = this.materials.get('M-MIRROR');
     const bezelMat = this.materials.get('M-STEEL-SS');
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffdfb0 });
+    const glowMat = this._sharedMat('mirror_halo', () => new THREE.MeshBasicMaterial({ color: 0xffdfb0 }));
 
     const thinX = sizeX < sizeZ;
     const span = thinX ? sizeZ : sizeX;
@@ -3730,9 +3737,11 @@ export class FitoutBuilder {
 
     // Status LED indicators (Red & Green power indicators)
     const ledGeo = new THREE.SphereGeometry(0.025 * s, 8, 8);
-    const redLed = new THREE.Mesh(ledGeo, new THREE.MeshBasicMaterial({ color: 0xff4422 }));
+    const redLedMat = this._sharedMat('geyser_red', () => new THREE.MeshBasicMaterial({ color: 0xff4422 }));
+    const greenLedMat = this._sharedMat('geyser_green', () => new THREE.MeshBasicMaterial({ color: 0x22ee77 }));
+    const redLed = new THREE.Mesh(ledGeo, redLedMat);
     redLed.position.set(-0.08 * s, -sizeY * 0.25, radius * 0.96);
-    const greenLed = new THREE.Mesh(ledGeo, new THREE.MeshBasicMaterial({ color: 0x22ee77 }));
+    const greenLed = new THREE.Mesh(ledGeo, greenLedMat);
     greenLed.position.set(0.08 * s, -sizeY * 0.25, radius * 0.96);
     group.add(redLed, greenLed);
 
@@ -3795,7 +3804,7 @@ export class FitoutBuilder {
 
     const tiers = 5;
     const bookColors = [0xc0392b, 0x2980b9, 0xd4ac0d, 0x27ae60, 0x8e44ad, 0xd35400];
-    const bookMats = bookColors.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75 }));
+    const bookMats = bookColors.map((c, idx) => this._sharedMat(`book_${idx}`, () => new THREE.MeshStandardMaterial({ color: c, roughness: 0.75 })));
     const shelfGeo = new THREE.BoxGeometry(sizeX - wallT, wallT, sizeZ - wallT * 2);
 
     for (let t = 0; t <= tiers; t++) {
@@ -3819,7 +3828,6 @@ export class FitoutBuilder {
       }
     }
 
-    mergeGroupByMaterial(group);
     return group;
   }
 
@@ -3886,7 +3894,6 @@ export class FitoutBuilder {
       group.add(inner);
     });
 
-    mergeGroupByMaterial(group);
     return group;
   }
 
@@ -4029,7 +4036,6 @@ export class FitoutBuilder {
       }
     }
 
-    mergeGroupByMaterial(group);
     return group;
   }
 
@@ -4081,9 +4087,7 @@ export class FitoutBuilder {
     const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.55 * s, 0.28 * s, 0.02 * s), brassMat);
     plaque.position.set(32.15 * s, 6.20 * s, 0.77 * s);
     toranGroup.add(plaque);
-    mergeGroupByMaterial(toranGroup);
-    this.groups.doors.add(toranGroup);
-    this.allFitoutObjects.push(toranGroup);
+    this._addStaticToBatch('doors', 'ground_floor', toranGroup);
 
     // 2. Ground West Garden (Z2) — Carved Sandstone Tulsi Vrindavan Planter (North corner, non-blocking)
     const tulsiGroup = new THREE.Group();
@@ -4142,15 +4146,13 @@ export class FitoutBuilder {
     tulsiGroup.add(diyaBowl);
     const diyaFlame = new THREE.Mesh(
       new THREE.ConeGeometry(0.028 * s, 0.08 * s, 6),
-      new THREE.MeshBasicMaterial({ color: 0xffb347 })
+      this._sharedMat('tulsi_flame', () => new THREE.MeshBasicMaterial({ color: 0xffb347 }))
     );
     diyaFlame.position.set(0, 1.21 * s, 0.58 * s);
     tulsiGroup.add(diyaFlame);
     this.mandirFlames.push(diyaFlame);
 
-    mergeGroupByMaterial(tulsiGroup, { excludeMeshes: new Set(this.mandirFlames) });
-    this.groups.garden.add(tulsiGroup);
-    this.allFitoutObjects.push(tulsiGroup);
+    this._addStaticToBatch('garden', 'ground_floor', tulsiGroup);
 
     // 3. Framed Indian Canvas Artworks inset cleanly on clear walls
     const artworks = [
@@ -4200,8 +4202,7 @@ export class FitoutBuilder {
       canvas.position.z = 0.023 * s;
       artGroup.add(canvas);
 
-      this.groups.furniture.add(artGroup);
-      this.allFitoutObjects.push(artGroup);
+      this._addStaticToBatch('furniture', art.floor || 'first_floor', artGroup);
     });
 
     // 4. Terrace Gym & Yoga Studio Boutique Interior Styling
@@ -4214,32 +4215,32 @@ export class FitoutBuilder {
     g.name = 'GymStudioInteriorUpgrade';
     g.userData = { floor: 'first_floor' };
 
-    const teakMat = this.materials.get('M-WOOD-TEAK') || this.materials.get('M-WOOD-DARK');
+    const teakMat = this.materials.get('M-WOOD-DARK');
     const walnutMat = this.materials.get('M-LAMINATE-WALNUT') || this.materials.get('M-WOOD-DARK');
     const chromeMat = this.materials.get('M-CHROME');
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.38, metalness: 0.78 });
+    const steelMat = this._sharedMat('gym_steel', () => new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.36, metalness: 0.78 }));
     const rubberMat = this.materials.get('M-TYRE-BLACK');
     const ceramicMat = this.materials.get('M-SANITARY-WHITE');
     const leafMat = this.materials.get('M-PLANT-LUSH');
-    const potMat = this.materials.get('M-POT-CERAMIC') || this.materials.get('M-POT-TERRACOTTA');
+    const potMat = this.materials.get('M-POT-CERAMIC-WHITE');
     const soilMat = this.materials.get('M-POT-SOIL');
-    const redMat = new THREE.MeshStandardMaterial({ color: 0xc93b2b, roughness: 0.45 });
+    const redMat = this._sharedMat('gym_red', () => new THREE.MeshStandardMaterial({ color: 0xc93b2b, roughness: 0.45 }));
     const brassMat = this.materials.get('M-BRASS');
 
-    // A. Floor Zoning: Teak Timber Yoga Wellness Deck (Y: 13.8..23.2, Z = 22.585) + Gym Strip Trim
+    // A. Floor Zoning: Teak Timber Yoga Wellness Deck (Y: 13.8..23.2, top Z = 22.580*s flush under yoga mats & planter)
     const yogaFloor = new THREE.Mesh(
-      new THREE.BoxGeometry(13.80 * s, 0.025 * s, 9.40 * s),
+      new THREE.BoxGeometry(13.80 * s, 0.016 * s, 9.40 * s),
       teakMat
     );
-    yogaFloor.position.set(7.00 * s, 22.592 * s, -18.50 * s);
+    yogaFloor.position.set(7.00 * s, 22.572 * s, -18.50 * s);
     yogaFloor.receiveShadow = true;
     g.add(yogaFloor);
 
     const dividerStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(13.80 * s, 0.03 * s, 0.14 * s),
+      new THREE.BoxGeometry(13.80 * s, 0.018 * s, 0.14 * s),
       brassMat
     );
-    dividerStrip.position.set(7.00 * s, 22.595 * s, -13.73 * s);
+    dividerStrip.position.set(7.00 * s, 22.573 * s, -13.73 * s);
     g.add(dividerStrip);
 
     // B. Acoustic Warm Teak Wall Slats on South Wall flanking mirror + Mirror Brass Trim + Yoga Stretching Barre
@@ -4358,7 +4359,7 @@ export class FitoutBuilder {
       g.add(leg);
     });
     // Rolled spa towels + Water dispenser + Brass bowl
-    const tMat = new THREE.MeshStandardMaterial({ color: 0xf6f4ef, roughness: 0.9 });
+    const tMat = this._sharedMat('spa_towel', () => new THREE.MeshStandardMaterial({ color: 0xf6f4ef, roughness: 0.9 }));
     for (let t = 0; t < 4; t++) {
       const towel = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * s, 0.14 * s, 0.90 * s, 12), tMat);
       towel.rotation.z = Math.PI / 2;
@@ -4367,7 +4368,7 @@ export class FitoutBuilder {
     }
     const bottleTank = new THREE.Mesh(
       new THREE.CylinderGeometry(0.32 * s, 0.32 * s, 0.95 * s, 16),
-      new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.72, roughness: 0.15 })
+      this._sharedMat('water_bottle', () => new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.72, roughness: 0.15 }))
     );
     bottleTank.position.set(13.15 * s, 25.55 * s, -17.30 * s);
     g.add(bottleTank);
@@ -4393,10 +4394,7 @@ export class FitoutBuilder {
     }
     g.add(plantGroup);
 
-    // Note: artCanvas keeps its unique map; merge all shared materials cleanly
-    mergeGroupByMaterial(g, { excludeMeshes: new Set([artCanvas, bottleTank]) });
-    this.groups.furniture.add(g);
-    this.allFitoutObjects.push(g);
+    this._addStaticToBatch('furniture', 'first_floor', g);
 
     // 5. Flanking Architectural Gate Piers for 7.8 ft tall Main Gate & Terrace Garden Lounge
     this._buildMainGatePiers();
@@ -4505,10 +4503,10 @@ export class FitoutBuilder {
     g.name = 'MainGateEntrancePiers';
     g.userData = { floor: 'ground_floor' };
 
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x4b535e, roughness: 0.72, metalness: 0.12 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xcab596, roughness: 0.78, metalness: 0.05 });
+    const stoneMat = this._sharedMat('pier_stone', () => new THREE.MeshStandardMaterial({ color: 0x4b535e, roughness: 0.72, metalness: 0.12 }));
+    const trimMat = this._sharedMat('stone_trim', () => new THREE.MeshStandardMaterial({ color: 0xcab596, roughness: 0.80, metalness: 0.05 }));
     const brassMat = this.materials.get('M-BRASS');
-    const lanternMat = new THREE.MeshBasicMaterial({ color: 0xffe4a8 });
+    const lanternMat = this._sharedMat('lantern_glow', () => new THREE.MeshBasicMaterial({ color: 0xffe4a8 }));
 
     // Matched proud charcoal-stone entrance piers framing G1 (Y: 0.0..7.5, H: 8.25 ft) + upright brass coach lanterns
     const pierGeo = new THREE.BoxGeometry(1.04 * s, 8.25 * s, 0.92 * s);
@@ -4545,9 +4543,7 @@ export class FitoutBuilder {
       g.add(base, globe, hood);
     });
 
-    mergeGroupByMaterial(g);
-    this.groups.garden.add(g);
-    this.allFitoutObjects.push(g);
+    this._addStaticToBatch('garden', 'ground_floor', g);
   }
 
   _buildTerraceGardenUpgrade() {
@@ -4557,12 +4553,12 @@ export class FitoutBuilder {
     g.userData = { floor: 'first_floor' };
 
     const zFl = 22.50 * s;
-    const turfMat = new THREE.MeshStandardMaterial({ color: 0x3b7a3d, roughness: 0.92, metalness: 0.02 });
-    const stoneTrimMat = new THREE.MeshStandardMaterial({ color: 0xcab596, roughness: 0.84, metalness: 0.04 });
+    const turfMat = this._sharedMat('terrace_turf', () => new THREE.MeshStandardMaterial({ color: 0x3b7a3d, roughness: 0.92, metalness: 0.02 }));
+    const stoneTrimMat = this._sharedMat('stone_trim', () => new THREE.MeshStandardMaterial({ color: 0xcab596, roughness: 0.80, metalness: 0.05 }));
     const teakMat = this.materials.get('M-WOOD-DARK');
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x262b32, roughness: 0.38, metalness: 0.76 });
-    const cushionMat = new THREE.MeshStandardMaterial({ color: 0xf4eee4, roughness: 0.88 });
-    const pillowMat = new THREE.MeshStandardMaterial({ color: 0xd96b27, roughness: 0.85 });
+    const steelMat = this._sharedMat('gym_steel', () => new THREE.MeshStandardMaterial({ color: 0x262b34, roughness: 0.36, metalness: 0.78 }));
+    const cushionMat = this._sharedMat('terrace_cushion', () => new THREE.MeshStandardMaterial({ color: 0xf4eee4, roughness: 0.88 }));
+    const pillowMat = this._sharedMat('terrace_pillow', () => new THREE.MeshStandardMaterial({ color: 0xd96b27, roughness: 0.85 }));
     const brickMat = this.materials.get('M-POT-TERRACOTTA');
     const leafMat = this.materials.get('M-PLANT-LUSH');
     const roseMat = this.materials.get('M-FLOWER-ROSE');
@@ -4571,7 +4567,7 @@ export class FitoutBuilder {
     const whiteFlowerMat = this.materials.get('M-FLOWER-WHITE');
     const soilMat = this.materials.get('M-POT-SOIL');
     const brassMat = this.materials.get('M-BRASS');
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffe099 });
+    const glowMat = this._sharedMat('terrace_glow', () => new THREE.MeshBasicMaterial({ color: 0xffe099 }));
 
     // Helper: Curbed Turf Lawn Patch
     const addLawnBed = (x1, x2, y1, y2) => {
@@ -4763,9 +4759,7 @@ export class FitoutBuilder {
       g.add(cap);
     });
 
-    mergeGroupByMaterial(g);
-    this.groups.garden.add(g);
-    this.allFitoutObjects.push(g);
+    this._addStaticToBatch('garden', 'first_floor', g);
   }
 
   getTelevisions() {

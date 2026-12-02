@@ -116,14 +116,14 @@ export class Lighting {
     this.sun = new THREE.DirectionalLight(0xffe7c2, 2.55);
     this.sun.castShadow = true;
 
-    this.sun.shadow.mapSize.width = 2048;
-    this.sun.shadow.mapSize.height = 2048;
-    this.sun.shadow.camera.near = 6 * s;
-    this.sun.shadow.camera.far = 185 * s;
-    this.sun.shadow.camera.left = -48 * s;
-    this.sun.shadow.camera.right = 56 * s;
-    this.sun.shadow.camera.top = 42 * s;
-    this.sun.shadow.camera.bottom = -42 * s;
+    this.sun.shadow.mapSize.width = 1536;
+    this.sun.shadow.mapSize.height = 1536;
+    this.sun.shadow.camera.near = 14 * s;
+    this.sun.shadow.camera.far = 165 * s;
+    this.sun.shadow.camera.left = -40 * s;
+    this.sun.shadow.camera.right = 44 * s;
+    this.sun.shadow.camera.top = 34 * s;
+    this.sun.shadow.camera.bottom = -34 * s;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.018;
 
@@ -132,8 +132,9 @@ export class Lighting {
     this.scene.add(this.sun.target);
     this.scene.add(this.sun);
 
-    // 3. Sky bounce fill light from opposite azimuth
+    // 3. Sky bounce fill light from opposite azimuth (aimed at plot center too)
     this.fillLight = new THREE.DirectionalLight(0xcfe3ff, 0.58);
+    this.fillLight.target = this.sun.target;
     this.fillLight.position.set(-25 * s, 32 * s, 55 * s);
     this.scene.add(this.fillLight);
 

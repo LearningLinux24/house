@@ -8,15 +8,29 @@ export class RoomLabelsManager {
     this.visible = false;
     this.group.visible = false;
     this.currentFloorFilter = 'all';
+    this.pendingLabels = [];
+    this.hasBuiltSprites = false;
   }
 
   addLabels(labelsData, floorId = 'all') {
     labelsData.forEach(item => {
+      this.pendingLabels.push({ ...item, floor: floorId });
+    });
+    if (this.hasBuiltSprites) {
+      this._buildPendingSprites();
+    }
+  }
+
+  _buildPendingSprites() {
+    if (this.pendingLabels.length === 0) return;
+    this.pendingLabels.forEach(item => {
       const sprite = this.createLabelSprite(item.text, item.sub);
       sprite.position.set(item.x, item.elev, -item.y_spec);
-      sprite.userData = { ...item, floor: floorId };
+      sprite.userData = item;
       this.group.add(sprite);
     });
+    this.pendingLabels.length = 0;
+    this.hasBuiltSprites = true;
   }
 
   createLabelSprite(text, subtitle = '') {
@@ -61,11 +75,14 @@ export class RoomLabelsManager {
     }
 
     const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
     texture.minFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
     const spriteMat = new THREE.SpriteMaterial({
       map: texture,
       transparent: true,
-      depthTest: false
+      depthTest: false,
+      fog: false
     });
     const sprite = new THREE.Sprite(spriteMat);
     sprite.scale.set(6.5 * WORLD_SCALE, 3.25 * WORLD_SCALE, 1);
@@ -89,6 +106,9 @@ export class RoomLabelsManager {
 
   setVisibility(visible) {
     this.visible = visible;
+    if (visible && !this.hasBuiltSprites) {
+      this._buildPendingSprites();
+    }
     this.group.visible = visible;
     if (visible) {
       this.setFloorFilter(this.currentFloorFilter || 'all');

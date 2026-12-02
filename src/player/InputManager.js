@@ -19,18 +19,39 @@ export class InputManager {
   init() {
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
     window.addEventListener('keyup', (e) => this.onKeyUp(e));
+    window.addEventListener('blur', () => this.resetKeys());
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) this.resetKeys();
+      });
+    }
+  }
+
+  resetKeys() {
+    this.keys.forward = false;
+    this.keys.backward = false;
+    this.keys.left = false;
+    this.keys.right = false;
+    this.keys.sprint = false;
+    this.keys.jump = false;
+    this.moveVector.x = 0;
+    this.moveVector.y = 0;
   }
 
   onKeyDown(e) {
+    if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
     // Keybinds help screen hotkey: '/' or '?'
     if (e.key === '?' || e.key === '/' || e.code === 'Slash') {
-      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.repeat) return;
       e.preventDefault();
       this.emit('toggleKeybinds');
       return;
     }
     if (e.code === 'Escape') {
-      this.emit('closeKeybinds');
+      if (!e.repeat) this.emit('closeKeybinds');
+      return;
     }
 
     // Prevent default scroll on arrow keys / space
@@ -64,57 +85,57 @@ export class InputManager {
         this.keys.jump = true;
         break;
 
-      // Hotkey Actions
+      // Hotkey Actions (debounced against auto-repeat)
       case 'KeyV':
-        this.emit('toggleView');
+        if (!e.repeat) this.emit('toggleView');
         break;
       case 'Digit5':
       case 'Numpad5':
       case 'KeyP':
-        this.emit('togglePOV');
+        if (!e.repeat) this.emit('togglePOV');
         break;
       case 'KeyC':
-        this.emit('toggleRoof');
+        if (!e.repeat) this.emit('toggleRoof');
         break;
       case 'KeyL':
-        this.emit('toggleLabels');
+        if (!e.repeat) this.emit('toggleLabels');
         break;
       case 'KeyF':
-        this.emit('toggleFurniture');
+        if (!e.repeat) this.emit('toggleFurniture');
         break;
       case 'KeyG':
-        this.emit('toggleGarage');
+        if (!e.repeat) this.emit('toggleGarage');
         break;
       case 'KeyE':
-        this.emit('interact');
+        if (!e.repeat) this.emit('interact');
         break;
       case 'KeyH':
-        this.emit('togglePrompts');
+        if (!e.repeat) this.emit('togglePrompts');
         break;
       case 'KeyR':
-        this.emit('resetPlayer');
+        if (!e.repeat) this.emit('resetPlayer');
         break;
       case 'KeyT':
-        this.emit('cycleLighting');
+        if (!e.repeat) this.emit('cycleLighting');
         break;
       case 'KeyB':
-        this.emit('togglePostFX');
+        if (!e.repeat) this.emit('togglePostFX');
         break;
 
       // Floor Isolation Hotkeys (Dollhouse Overview)
       case 'Digit1':
       case 'Numpad1':
-        this.emit('filterFloor', 'ground_floor');
+        if (!e.repeat) this.emit('filterFloor', 'ground_floor');
         break;
       case 'Digit2':
       case 'Numpad2':
-        this.emit('filterFloor', 'first_floor');
+        if (!e.repeat) this.emit('filterFloor', 'first_floor');
         break;
       case 'Digit3':
       case 'Numpad3':
       case 'Digit0':
       case 'Numpad0':
-        this.emit('filterFloor', 'all');
+        if (!e.repeat) this.emit('filterFloor', 'all');
         break;
     }
   }

@@ -299,15 +299,19 @@ class StorageAudio {
       const now = ctx.currentTime;
       const duration = 0.32;
 
-      // Wooden runner glide friction
-      const bufSize = Math.floor(ctx.sampleRate * duration);
-      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufSize) * Math.PI);
+      // Wooden runner glide friction (cached noise buffer)
+      if (!this._cachedSlideBuf || this._cachedSlideRate !== ctx.sampleRate) {
+        const bufSize = Math.floor(ctx.sampleRate * duration);
+        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufSize) * Math.PI);
+        }
+        this._cachedSlideBuf = buf;
+        this._cachedSlideRate = ctx.sampleRate;
       }
       const noise = ctx.createBufferSource();
-      noise.buffer = buf;
+      noise.buffer = this._cachedSlideBuf;
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
@@ -347,6 +351,20 @@ export class StorageManager {
     this.isDirectHit = false;
     this.targetedDistance = Infinity;
     this.promptLabel = null;
+    this._mouse = new THREE.Vector2();
+    this._camDir = new THREE.Vector3();
+    this._tmpVec = new THREE.Vector3();
+    this._activeItems = [];
+    this._candidateMeshes = [];
+  }
+
+  _isVisibleInHierarchy(node) {
+    let cur = node;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
   }
 
   buildStorage(scene) {
@@ -502,10 +520,11 @@ export class StorageManager {
 
       // Hit mesh for reticle raycast
       const hitGeo = new THREE.BoxGeometry(width * 1.05, height * 1.05, depth * 1.15);
-      const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+      const hitMat = this._sharedHitMat || (this._sharedHitMat = new THREE.MeshBasicMaterial({ visible: false }));
       const hitMesh = new THREE.Mesh(hitGeo, hitMat);
       group.add(hitMesh);
 
+      mergeGroupByMaterial(group, { excludeMeshes: new Set([leftPivot, rightPivot, hitMesh]) });
       this.rootGroup.add(group);
 
       const wardrobeObj = {
@@ -660,10 +679,13 @@ export class StorageManager {
 
       // Hit collider
       const hitGeo = new THREE.BoxGeometry(width * 1.05, height * 1.05, depth * 1.15);
-      const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+      const hitMat = this._sharedHitMat || (this._sharedHitMat = new THREE.MeshBasicMaterial({ visible: false }));
       const hitMesh = new THREE.Mesh(hitGeo, hitMat);
       group.add(hitMesh);
 
+      const excludeCupboard = [leftPivot, hitMesh];
+      if (rightPivot) excludeCupboard.push(rightPivot);
+      mergeGroupByMaterial(group, { excludeMeshes: new Set(excludeCupboard) });
       this.rootGroup.add(group);
 
       const cupboardObj = {
@@ -723,13 +745,13 @@ export class StorageManager {
 
       // Warm cozy Indian brass & linen bedside lamp on nightstand top
       const lampBrass = this.materials.get('M-BRASS') || handleMat;
-      const shadeMat = new THREE.MeshStandardMaterial({
+      const shadeMat = this._sharedShadeMat || (this._sharedShadeMat = new THREE.MeshStandardMaterial({
         color: '#f5ead6',
         emissive: '#ffcf86',
         emissiveIntensity: 0.42,
         roughness: 0.85,
         side: THREE.DoubleSide
-      });
+      }));
       const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.22 * s, 0.06 * s, 12), lampBrass);
       lampBase.position.set(0, height / 2 + 0.03 * s, 0);
       const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * s, 0.04 * s, 0.42 * s, 10), lampBrass);
@@ -849,13 +871,15 @@ export class StorageManager {
       drawerGroup.add(pullMesh);
 
       group.add(drawerGroup);
+      mergeGroupByMaterial(drawerGroup, { excludeMeshes: new Set([faceMesh]) });
 
       // Hit collider
       const hitGeo = new THREE.BoxGeometry(width * 1.1, height * 1.1, depth * 1.1);
-      const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+      const hitMat = this._sharedHitMat || (this._sharedHitMat = new THREE.MeshBasicMaterial({ visible: false }));
       const hitMesh = new THREE.Mesh(hitGeo, hitMat);
       group.add(hitMesh);
 
+      mergeGroupByMaterial(group, { excludeMeshes: new Set([drawerGroup, hitMesh]) });
       this.rootGroup.add(group);
 
       const drawerObj = {
@@ -1055,10 +1079,11 @@ export class StorageManager {
             tierHeight * 0.98,
             isXSlide ? depth * 1.05 : depth * 1.15
           );
-          const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+          const hitMat = this._sharedHitMat || (this._sharedHitMat = new THREE.MeshBasicMaterial({ visible: false }));
           const hitMesh = new THREE.Mesh(hitGeo, hitMat);
           hitMesh.position.set(0, tierY, 0);
           chestGroup.add(hitMesh);
+          mergeGroupByMaterial(drawerGroup, { excludeMeshes: new Set([faceMesh]) });
 
           const drawerWorldCenter = new THREE.Vector3(cx, cy + tierY, cz);
           const drawerObj = {
@@ -1212,10 +1237,11 @@ export class StorageManager {
 
         // Unified Hit Collider
         const hitGeo = new THREE.BoxGeometry(width * 1.05, height * 1.05, depth * 1.15);
-        const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+        const hitMat = this._sharedHitMat || (this._sharedHitMat = new THREE.MeshBasicMaterial({ visible: false }));
         const hitMesh = new THREE.Mesh(hitGeo, hitMat);
         group.add(hitMesh);
 
+        mergeGroupByMaterial(group, { excludeMeshes: new Set([leftPivot, rightPivot, hitMesh]) });
         this.rootGroup.add(group);
 
         const almirahObj = {
@@ -1272,13 +1298,15 @@ export class StorageManager {
   }
 
   handleOrbitClick(event, camera) {
-    const mouse = new THREE.Vector2(
+    this._mouse.set(
       (event.clientX / window.innerWidth) * 2 - 1,
       -(event.clientY / window.innerHeight) * 2 + 1
     );
-    this.raycaster.setFromCamera(mouse, camera);
+    this.raycaster.far = Infinity;
+    this.raycaster.setFromCamera(this._mouse, camera);
 
-    const activeMeshes = this.interactiveMeshes.filter(m => m.parent && m.parent.visible);
+    const activeMeshes = this.interactiveMeshes.filter(m => this._isVisibleInHierarchy(m));
+    if (activeMeshes.length === 0) return;
     const intersects = this.raycaster.intersectObjects(activeMeshes, true);
 
     if (intersects.length > 0) {
@@ -1331,64 +1359,70 @@ export class StorageManager {
         this.isDirectHit = false;
         this.targetedDistance = Infinity;
         this.promptLabel = null;
-        if (ui) ui.hideInteractionPrompt();
+        if (ui && showPrompt) ui.hideInteractionPrompt();
       }
       return;
     }
 
     const reach = 7.0 * s;
-    const activeItems = this.items.filter(it => {
-      if (!it.group.visible) return false;
-      const d = playerPosition.distanceTo(it.worldCenter);
-      return d <= reach;
-    });
+    const activeItems = this._activeItems;
+    const candidateMeshes = this._candidateMeshes;
+    activeItems.length = 0;
+    candidateMeshes.length = 0;
+
+    for (let i = 0; i < this.items.length; i++) {
+      const it = this.items[i];
+      if (!this._isVisibleInHierarchy(it.group)) continue;
+      if (playerPosition.distanceTo(it.worldCenter) <= reach) {
+        activeItems.push(it);
+        if (it.type === 'wardrobe' || it.type === 'almirah') {
+          candidateMeshes.push(it.hitMesh, it.leftDoorMesh, it.rightDoorMesh);
+        } else if (it.type === 'cupboard') {
+          candidateMeshes.push(it.hitMesh, it.doorMesh);
+          if (it.rightDoorMesh) candidateMeshes.push(it.rightDoorMesh);
+        } else {
+          candidateMeshes.push(it.hitMesh, it.faceMesh);
+        }
+      }
+    }
 
     let bestItem = null;
     let closestDist = Infinity;
     let isDirectHit = false;
 
-    // Reticle raycast
-    this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
-    const candidateMeshes = [];
-    activeItems.forEach(it => {
-      if (it.type === 'wardrobe' || it.type === 'almirah') {
-        candidateMeshes.push(it.hitMesh, it.leftDoorMesh, it.rightDoorMesh);
-      } else if (it.type === 'cupboard') {
-        candidateMeshes.push(it.hitMesh, it.doorMesh);
-        if (it.rightDoorMesh) candidateMeshes.push(it.rightDoorMesh);
-      } else {
-        candidateMeshes.push(it.hitMesh, it.faceMesh);
-      }
-    });
+    if (candidateMeshes.length > 0) {
+      // Reticle raycast
+      this.raycaster.far = 12 * s;
+      this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
+      const intersects = this.raycaster.intersectObjects(candidateMeshes, false);
 
-    const intersects = this.raycaster.intersectObjects(candidateMeshes, false);
-
-    if (intersects.length > 0) {
-      let cur = intersects[0].object;
-      while (cur && !cur.userData?.storage) cur = cur.parent;
-      if (cur && cur.userData?.storage && intersects[0].distance <= reach) {
-        bestItem = cur.userData.storage;
-        closestDist = intersects[0].distance;
-        isDirectHit = true;
-      }
-    }
-
-    // Look angle fallback only if facing storage unit closely
-    if (!bestItem && activeItems.length > 0) {
-      const camDir = new THREE.Vector3();
-      camera.getWorldDirection(camDir);
-
-      activeItems.forEach(it => {
-        const toIt = new THREE.Vector3().subVectors(it.worldCenter, camera.position);
-        const dist = toIt.length();
-        toIt.normalize();
-        const dot = camDir.dot(toIt);
-        if (dot > 0.88 && dist <= 5.5 * s && dist < closestDist) {
-          closestDist = dist;
-          bestItem = it;
-          isDirectHit = false;
+      if (intersects.length > 0) {
+        let cur = intersects[0].object;
+        while (cur && !cur.userData?.storage) cur = cur.parent;
+        if (cur && cur.userData?.storage && intersects[0].distance <= reach) {
+          bestItem = cur.userData.storage;
+          closestDist = intersects[0].distance;
+          isDirectHit = true;
         }
-      });
+      }
+
+      // Look angle fallback only if facing storage unit closely
+      if (!bestItem) {
+        camera.getWorldDirection(this._camDir);
+
+        for (let i = 0; i < activeItems.length; i++) {
+          const it = activeItems[i];
+          this._tmpVec.subVectors(it.worldCenter, camera.position);
+          const dist = this._tmpVec.length();
+          if (dist > 0.0001) this._tmpVec.divideScalar(dist);
+          const dot = this._camDir.dot(this._tmpVec);
+          if (dot > 0.88 && dist <= 5.5 * s && dist < closestDist) {
+            closestDist = dist;
+            bestItem = it;
+            isDirectHit = false;
+          }
+        }
+      }
     }
 
     this.targetedItem = bestItem;
@@ -1446,8 +1480,11 @@ export class StorageManager {
    * inside bedroom wardrobes (batched per material to keep draw calls low).
    */
   _populateWardrobeInterior(group, innerW, height, innerD, s, hookMat) {
-    const palette = [0x9e3b33, 0x2f536e, 0xe8dfd0, 0x5c755e, 0xd49b42, 0x4b4e57];
-    const mats = palette.map(col => new THREE.MeshStandardMaterial({ color: col, roughness: 0.88 }));
+    if (!this._clothingMats) {
+      const palette = [0x9e3b33, 0x2f536e, 0xe8dfd0, 0x5c755e, 0xd49b42, 0x4b4e57];
+      this._clothingMats = palette.map(col => new THREE.MeshStandardMaterial({ color: col, roughness: 0.88 }));
+    }
+    const mats = this._clothingMats;
     const batch = new THREE.Group();
 
     const railY = height * 0.22;

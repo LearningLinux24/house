@@ -73,6 +73,7 @@ export const CURTAIN_SPECS = [
 class CurtainAudio {
   constructor() {
     this.ctx = null;
+    this._cachedSlideBuf = null;
   }
 
   ensureContext() {
@@ -94,15 +95,18 @@ class CurtainAudio {
       const now = ctx.currentTime;
       const duration = 0.55;
 
-      // 1. Soft fabric sliding hiss
-      const bufSize = Math.floor(ctx.sampleRate * duration);
-      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufSize) * Math.PI);
+      // 1. Soft fabric sliding hiss (cached Noise Buffer)
+      if (!this._cachedSlideBuf) {
+        const bufSize = Math.floor(ctx.sampleRate * duration);
+        const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufSize) * Math.PI);
+        }
+        this._cachedSlideBuf = buf;
       }
       const noise = ctx.createBufferSource();
-      noise.buffer = buf;
+      noise.buffer = this._cachedSlideBuf;
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
@@ -155,6 +159,20 @@ export class CurtainManager {
     this.isDirectHit = false;
     this.targetedDistance = Infinity;
     this.promptLabel = null;
+    this._mouse = new THREE.Vector2();
+    this._camDir = new THREE.Vector3();
+    this._tmpVec = new THREE.Vector3();
+    this._activeCurtains = [];
+    this._candidateMeshes = [];
+  }
+
+  _isVisibleInHierarchy(node) {
+    let cur = node;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
   }
 
   buildCurtains(scene) {
@@ -173,6 +191,15 @@ export class CurtainManager {
       metalness: 0.85
     });
 
+    const brassMat = this.materials.get('M-BRASS') || rodMat;
+    const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+    const unitRodGeo = new THREE.CylinderGeometry(0.028 * s, 0.028 * s, 1, 12);
+    const finialGeo = new THREE.SphereGeometry(0.045 * s, 10, 10);
+    const ringGeoX = new THREE.TorusGeometry(0.042 * s, 0.009 * s, 6, 12);
+    ringGeoX.rotateY(Math.PI / 2);
+    const ringGeoY = new THREE.TorusGeometry(0.042 * s, 0.009 * s, 6, 12);
+    const drapeGeoCache = new Map();
+
     CURTAIN_SPECS.forEach(spec => {
       const group = new THREE.Group();
       group.name = `CurtainGroup_${spec.id}`;
@@ -186,6 +213,12 @@ export class CurtainManager {
       let leftDrape = null;
       let rightDrape = null;
 
+      const drapeKey = `${spec.axis}|${height.toFixed(4)}`;
+      if (!drapeGeoCache.has(drapeKey)) {
+        drapeGeoCache.set(drapeKey, this._createPleatedGeometry(spec.axis, height, 0.095 * s));
+      }
+      const sharedDrapeGeo = drapeGeoCache.get(drapeKey);
+
       if (spec.axis === 'X') {
         totalSpan = (spec.xmax - spec.xmin) * s;
         rodLength = totalSpan + 0.6 * s;
@@ -196,24 +229,22 @@ export class CurtainManager {
         group.position.set(cx, cy, cz);
 
         // 1. Metal Rod (along X)
-        const rodGeo = new THREE.CylinderGeometry(0.028 * s, 0.028 * s, rodLength, 12);
-        const rodMesh = new THREE.Mesh(rodGeo, rodMat);
+        const rodMesh = new THREE.Mesh(unitRodGeo, rodMat);
+        rodMesh.scale.set(1, rodLength, 1);
         rodMesh.rotation.z = Math.PI / 2;
         rodMesh.position.set(0, height / 2 + 0.05 * s, 0);
         group.add(rodMesh);
 
         // Finials on rod ends
         [-rodLength / 2, rodLength / 2].forEach(fx => {
-          const finialGeo = new THREE.SphereGeometry(0.045 * s, 10, 10);
           const finial = new THREE.Mesh(finialGeo, rodMat);
           finial.position.set(fx, height / 2 + 0.05 * s, 0);
           group.add(finial);
         });
 
         // 2. Left & Right Pleated Wavy Drapes + Gliding Metallic Rings
-        const drapeGeo = this._createPleatedGeometry('X', height, 0.095 * s);
-        leftDrape = new THREE.Mesh(drapeGeo, curtainMat);
-        rightDrape = new THREE.Mesh(drapeGeo, curtainMat);
+        leftDrape = new THREE.Mesh(sharedDrapeGeo, curtainMat);
+        rightDrape = new THREE.Mesh(sharedDrapeGeo, curtainMat);
         leftDrape.castShadow = true;
         leftDrape.receiveShadow = true;
         rightDrape.castShadow = true;
@@ -231,24 +262,22 @@ export class CurtainManager {
         group.position.set(cx, cy, cz);
 
         // 1. Metal Rod (along Z in Three.js world space)
-        const rodGeo = new THREE.CylinderGeometry(0.028 * s, 0.028 * s, rodLength, 12);
-        const rodMesh = new THREE.Mesh(rodGeo, rodMat);
+        const rodMesh = new THREE.Mesh(unitRodGeo, rodMat);
+        rodMesh.scale.set(1, rodLength, 1);
         rodMesh.rotation.x = Math.PI / 2;
         rodMesh.position.set(0, height / 2 + 0.05 * s, 0);
         group.add(rodMesh);
 
         // Finials on rod ends
         [-rodLength / 2, rodLength / 2].forEach(fz => {
-          const finialGeo = new THREE.SphereGeometry(0.045 * s, 10, 10);
           const finial = new THREE.Mesh(finialGeo, rodMat);
           finial.position.set(0, height / 2 + 0.05 * s, fz);
           group.add(finial);
         });
 
         // 2. Left & Right Pleated Wavy Drapes (along Z)
-        const drapeGeo = this._createPleatedGeometry('Y', height, 0.095 * s);
-        leftDrape = new THREE.Mesh(drapeGeo, curtainMat);
-        rightDrape = new THREE.Mesh(drapeGeo, curtainMat);
+        leftDrape = new THREE.Mesh(sharedDrapeGeo, curtainMat);
+        rightDrape = new THREE.Mesh(sharedDrapeGeo, curtainMat);
         leftDrape.castShadow = true;
         leftDrape.receiveShadow = true;
         rightDrape.castShadow = true;
@@ -258,9 +287,7 @@ export class CurtainManager {
       }
 
       // Metallic brass/steel eyelet rings sliding smoothly without stretching
-      const brassMat = this.materials.get('M-BRASS') || rodMat;
-      const ringGeo = new THREE.TorusGeometry(0.042 * s, 0.009 * s, 6, 12);
-      if (spec.axis === 'X') ringGeo.rotateY(Math.PI / 2);
+      const ringGeo = spec.axis === 'X' ? ringGeoX : ringGeoY;
       const ringCount = 6;
       const leftRings = [];
       const rightRings = [];
@@ -280,7 +307,6 @@ export class CurtainManager {
       const hitGeo = spec.axis === 'X'
         ? new THREE.BoxGeometry(totalSpan, height, 0.35 * s)
         : new THREE.BoxGeometry(0.35 * s, height, totalSpan);
-      const hitMat = new THREE.MeshBasicMaterial({ visible: false });
       const hitMesh = new THREE.Mesh(hitGeo, hitMat);
       group.add(hitMesh);
 
@@ -400,13 +426,15 @@ export class CurtainManager {
   }
 
   handleOrbitClick(event, camera) {
-    const mouse = new THREE.Vector2(
+    this._mouse.set(
       (event.clientX / window.innerWidth) * 2 - 1,
       -(event.clientY / window.innerHeight) * 2 + 1
     );
-    this.raycaster.setFromCamera(mouse, camera);
+    this.raycaster.far = Infinity;
+    this.raycaster.setFromCamera(this._mouse, camera);
 
-    const activeMeshes = this.interactiveMeshes.filter(m => m.parent && m.parent.visible);
+    const activeMeshes = this.interactiveMeshes.filter(m => this._isVisibleInHierarchy(m));
+    if (activeMeshes.length === 0) return;
     const intersects = this.raycaster.intersectObjects(activeMeshes, true);
 
     if (intersects.length > 0) {
@@ -441,55 +469,63 @@ export class CurtainManager {
         this.isDirectHit = false;
         this.targetedDistance = Infinity;
         this.promptLabel = null;
-        if (ui) ui.hideInteractionPrompt();
+        if (ui && showPrompt) ui.hideInteractionPrompt();
       }
       return;
     }
 
     const reach = 8.5 * s;
-    const activeCurtains = this.curtains.filter(c => {
-      if (!c.group.visible) return false;
-      const d = playerPosition.distanceTo(c.worldCenter);
-      return d <= reach;
-    });
+    const activeCurtains = this._activeCurtains;
+    const candidateMeshes = this._candidateMeshes;
+    activeCurtains.length = 0;
+    candidateMeshes.length = 0;
+
+    for (let i = 0; i < this.curtains.length; i++) {
+      const c = this.curtains[i];
+      if (!this._isVisibleInHierarchy(c.group)) continue;
+      if (playerPosition.distanceTo(c.worldCenter) <= reach) {
+        activeCurtains.push(c);
+        candidateMeshes.push(c.hitMesh, c.leftDrape, c.rightDrape);
+      }
+    }
 
     let bestCurtain = null;
     let closestDist = Infinity;
     let isDirectHit = false;
 
-    // Reticle raycast
-    this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
-    const candidateMeshes = [];
-    activeCurtains.forEach(c => candidateMeshes.push(c.hitMesh, c.leftDrape, c.rightDrape));
+    if (candidateMeshes.length > 0) {
+      // Reticle raycast
+      this.raycaster.far = 12 * s;
+      this.raycaster.setFromCamera({ x: 0, y: 0 }, camera);
+      const intersects = this.raycaster.intersectObjects(candidateMeshes, false);
 
-    const intersects = this.raycaster.intersectObjects(candidateMeshes, false);
-
-    if (intersects.length > 0) {
-      let cur = intersects[0].object;
-      while (cur && !cur.userData?.curtain) cur = cur.parent;
-      if (cur && cur.userData?.curtain && intersects[0].distance <= reach) {
-        bestCurtain = cur.userData.curtain;
-        closestDist = intersects[0].distance;
-        isDirectHit = true;
-      }
-    }
-
-    // Look angle fallback only if directly facing the window curtain
-    if (!bestCurtain && activeCurtains.length > 0) {
-      const camDir = new THREE.Vector3();
-      camera.getWorldDirection(camDir);
-
-      activeCurtains.forEach(curtain => {
-        const toCurtain = new THREE.Vector3().subVectors(curtain.worldCenter, camera.position);
-        const dist = toCurtain.length();
-        toCurtain.normalize();
-        const dot = camDir.dot(toCurtain);
-        if (dot > 0.88 && dist <= 6.0 * s && dist < closestDist) {
-          closestDist = dist;
-          bestCurtain = curtain;
-          isDirectHit = false;
+      if (intersects.length > 0) {
+        let cur = intersects[0].object;
+        while (cur && !cur.userData?.curtain) cur = cur.parent;
+        if (cur && cur.userData?.curtain && intersects[0].distance <= reach) {
+          bestCurtain = cur.userData.curtain;
+          closestDist = intersects[0].distance;
+          isDirectHit = true;
         }
-      });
+      }
+
+      // Look angle fallback only if directly facing the window curtain
+      if (!bestCurtain) {
+        camera.getWorldDirection(this._camDir);
+
+        for (let i = 0; i < activeCurtains.length; i++) {
+          const curtain = activeCurtains[i];
+          this._tmpVec.subVectors(curtain.worldCenter, camera.position);
+          const dist = this._tmpVec.length();
+          if (dist > 0.0001) this._tmpVec.divideScalar(dist);
+          const dot = this._camDir.dot(this._tmpVec);
+          if (dot > 0.88 && dist <= 6.0 * s && dist < closestDist) {
+            closestDist = dist;
+            bestCurtain = curtain;
+            isDirectHit = false;
+          }
+        }
+      }
     }
 
     this.targetedCurtain = bestCurtain;

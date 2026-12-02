@@ -11,10 +11,36 @@
 import { WORLD_SCALE } from '../config/constants.js';
 
 export class CollisionSystem {
-  constructor(zones, colliders, scale = WORLD_SCALE) {
+  constructor(zones, colliders, scale = WORLD_SCALE, slabs = []) {
     this.zones = zones;
     this.colliders = colliders;
+    this.slabs = slabs;
     this.scale = scale;
+    this._terraceGymZone = zones.find(z => z.id === 'F15') || null;
+    this._precomputeBounds();
+  }
+
+  _precomputeBounds() {
+    const prep = (item) => {
+      if (!item || !item.box) return;
+      const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
+      item._bMinX = xmin;
+      item._bMaxX = xmax;
+      item._bMinZ = -ymax;
+      item._bMaxZ = -ymin;
+      item._zmin = zmin;
+      item._zmax = zmax;
+      item._obsH = zmax - zmin;
+    };
+    if (this.colliders) this.colliders.forEach(prep);
+    if (this.slabs) this.slabs.forEach(prep);
+    this._precomputedLen = this.colliders ? this.colliders.length : 0;
+  }
+
+  _ensurePrecomputed() {
+    if (this.colliders && this.colliders.length !== this._precomputedLen) {
+      this._precomputeBounds();
+    }
   }
 
   _isInsideObbXZ(px, pz, obb) {
@@ -99,8 +125,12 @@ export class CollisionSystem {
         const k = Math.min(13, Math.max(1, Math.ceil((14.01 - ys) / 0.770)));
         baseElev = (12.00 + 0.75 * k) * s;
       } else if (unscaledElev >= 30.0 && xs >= -0.75 && xs <= 14.75 && ys >= -0.75 && ys <= 24.0) {
-        // Top roof of the Gym & Yoga room (accessible via straight ladder)
-        baseElev = 32.00 * s;
+        // Top roof of the Gym & Yoga room + Water Tank Pedestal Pad
+        if (xs >= 4.0 && xs <= 9.5 && ys >= 8.0 && ys <= 13.5) {
+          baseElev = 32.60 * s;
+        } else {
+          baseElev = 32.00 * s;
+        }
       } else {
         baseElev = 22.50 * s;
       }
@@ -118,9 +148,9 @@ export class CollisionSystem {
           baseElev = 12.00 * s;
         }
       } else if (xs >= 30.125 && xs <= 33.875) {
-        if (ys >= 13.24 && ys <= 15.0) {
-          baseElev = 12.00 * s;
-        } else if (ys >= 4.0 && ys < 13.24) {
+        if (ys < 7.0 || (ys >= 13.24 && ys <= 15.0)) {
+          baseElev = 12.00 * s; // SL3 slab (Y: 0..7) & top arrival landing (Y: 13.24..15)
+        } else if (ys >= 7.0 && ys < 13.24) {
           const treadIndex = Math.min(12, Math.max(1, Math.floor((ys - 4.0) / 0.770) + 1));
           baseElev = (1.50 + 0.8077 * treadIndex) * s;
         } else {
@@ -134,13 +164,15 @@ export class CollisionSystem {
       // TIER 3 · GROUND FLOOR  (unscaledElev < 6.5)
       // ═════════════════════════════════════════════════════════════════════
       if (isEastEntranceStairs) {
-        // D7 East Entrance Stairs (3 tiered steps from street 0.0 to plinth 1.50)
-        if (ys >= -1.50) {
-          baseElev = 1.50 * s; // Top step / landing flush with plinth
-        } else if (ys >= -2.25) {
-          baseElev = 1.00 * s; // Middle step
+        // D7 East Entrance Tapered Stairs (ST-EXT-S1..S3)
+        if (ys >= -1.50 && xs >= 28.00 && xs <= 32.25) {
+          baseElev = 1.50 * s;
+        } else if (ys >= -2.25 && ys < -1.50 && xs >= 27.625 && xs <= 32.625) {
+          baseElev = 1.00 * s;
+        } else if (ys >= -3.00 && ys < -2.25 && xs >= 27.25 && xs <= 33.00) {
+          baseElev = 0.50 * s;
         } else {
-          baseElev = 0.50 * s; // Bottom step
+          baseElev = 0.00;
         }
       } else if (xs >= 30.125 && xs <= 33.875 && ys >= 0.0 && ys <= 15.0) {
         if (ys >= 13.24) {
@@ -181,37 +213,28 @@ export class CollisionSystem {
       }
     }
 
-    // Sample stepable furniture surface elevations (beds, tables, counters, nightstands, chairs, sofas)
+    this._ensurePrecomputed();
+
+    // Sample explicitly stepable furniture surface elevations (beds, tables, counters, chairs, sofas)
     let highestSurface = baseElev;
 
     if (this.colliders) {
-      for (const item of this.colliders) {
-        if (item.disabled) continue;
-        if (item.type !== 'interior_furniture' && !item.isStepable) continue;
+      for (let i = 0; i < this.colliders.length; i++) {
+        const item = this.colliders[i];
+        if (item.disabled || item.isStepable !== true) continue;
 
-        const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
-
-        // Skip tall wardrobes and full-height ceiling walls
-        const obsHeight = zmax - zmin;
+        const obsHeight = item._obsH ?? (item.box[5] - item.box[4]);
         if (obsHeight > 5.5 * s) continue;
 
-        const bMinX = xmin;
-        const bMaxX = xmax;
-        const bMinZ = -ymax;
-        const bMaxZ = -ymin;
+        const zmax = item._zmax ?? item.box[5];
+        if (currentElev < zmax - 1.8 * s || currentElev > zmax + 4.5 * s) continue;
 
         const insideXZ = item.obb
           ? this._isInsideObbXZ(x, z, item.obb)
-          : (x >= bMinX && x <= bMaxX && z >= bMinZ && z <= bMaxZ);
+          : (x >= item._bMinX && x <= item._bMaxX && z >= item._bMinZ && z <= item._bMaxZ);
 
-        if (insideXZ) {
-          const surfElev = zmax;
-          // Player can stand on this surface if jumping toward it or already on it
-          if (currentElev >= surfElev - 1.8 * s && currentElev <= surfElev + 4.5 * s) {
-            if (surfElev > highestSurface) {
-              highestSurface = surfElev;
-            }
-          }
+        if (insideXZ && zmax > highestSurface) {
+          highestSurface = zmax;
         }
       }
     }
@@ -220,26 +243,53 @@ export class CollisionSystem {
   }
 
   /**
+   * Returns lowest overhead ceiling/lintel underside above feetElev, or Infinity if open air.
+   */
+  getCeilingElevation(x, z, feetElev, maxCheckHeight) {
+    this._ensurePrecomputed();
+    const s = this.scale;
+    const minHeadClear = feetElev + 1.5 * s;
+    const maxCheck = feetElev + maxCheckHeight;
+    let lowestCeil = Infinity;
+
+    const checkList = (arr) => {
+      if (!arr) return;
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr[i];
+        if (item.disabled || !item.box) continue;
+        const zmin = item._zmin ?? item.box[4];
+        if (zmin <= minHeadClear || zmin >= maxCheck) continue;
+        if (x >= item._bMinX && x <= item._bMaxX && z >= item._bMinZ && z <= item._bMaxZ) {
+          if (zmin < lowestCeil) lowestCeil = zmin;
+        }
+      }
+    };
+    checkList(this.slabs);
+    checkList(this.colliders);
+    return lowestCeil;
+  }
+
+  /**
    * Resolves horizontal circle-to-AABB collisions against walls and doorway lintels.
    */
   resolveWallCollisions(px, pz, radius, playerElev) {
+    this._ensurePrecomputed();
     let resolvedX = px;
     let resolvedZ = pz;
     const s = this.scale;
 
-    for (const item of this.colliders) {
+    for (let i = 0; i < this.colliders.length; i++) {
+      const item = this.colliders[i];
       if (item.disabled) {
         continue;
       }
 
-      const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
+      const zmin = item._zmin ?? item.box[4];
+      const zmax = item._zmax ?? item.box[5];
+      const obsH = item._obsH ?? (zmax - zmin);
 
-      // If this obstacle is a stepable/walkable furniture item (bed, table, chair, counter)
-      // and player's feet elevation is ON or ABOVE its top surface, player is standing on it!
-      // Skip horizontal wall collision so player can freely walk and stand on top.
-      const isStepableFurniture = (item.type === 'interior_furniture' || item.isStepable) &&
-        ((zmax - zmin) <= 5.5 * s);
-
+      // Skip strictly stepable furniture when player is on/above its top surface
+      const isStepableFurniture = (item.isStepable === true) && (obsH <= 5.5 * s);
       if (isStepableFurniture && playerElev >= zmax - 0.20 * s) {
         continue;
       }
@@ -254,10 +304,10 @@ export class CollisionSystem {
         continue;
       }
 
-      const bMinX = xmin;
-      const bMaxX = xmax;
-      const bMinZ = -ymax; // spec Y-max → Three.js -Z min
-      const bMaxZ = -ymin; // spec Y-min → Three.js -Z max
+      const bMinX = item._bMinX;
+      const bMaxX = item._bMaxX;
+      const bMinZ = item._bMinZ;
+      const bMaxZ = item._bMaxZ;
 
       const closestX = Math.max(bMinX, Math.min(resolvedX, bMaxX));
       const closestZ = Math.max(bMinZ, Math.min(resolvedZ, bMaxZ));
@@ -306,17 +356,25 @@ export class CollisionSystem {
   getZoneAt(x, z, playerElev = 0) {
     const xs = x;
     const ys = -z;
-    const isTerrace = playerElev >= 18.0 * this.scale;
-    const isFirstFloor = playerElev >= 6.5 * this.scale && !isTerrace;
+    const s = this.scale;
+    const isTerrace = playerElev >= 18.0 * s;
+    const isFirstFloor = playerElev >= 6.5 * s && !isTerrace;
 
     if (isTerrace) {
-      return {
-        id: 'TER',
-        name: playerElev >= 30.0 * this.scale ? 'Gym Roof & Water Tank Deck' : 'Terrace (Open Air)'
-      };
+      if (playerElev >= 30.0 * s) {
+        return { id: 'TER-ROOF', name: 'Gym Roof & Water Tank Deck' };
+      }
+      if (this._terraceGymZone) {
+        const [gx1, gx2, gy1, gy2] = this._terraceGymZone.bounds;
+        if (xs >= gx1 && xs <= gx2 && ys >= gy1 && ys <= gy2) {
+          return this._terraceGymZone;
+        }
+      }
+      return { id: 'TER', name: 'Terrace (Open Air)' };
     }
 
     for (const zone of this.zones) {
+      if (zone.id === 'F15') continue; // Terrace Gym only applies on Terrace (Z >= 18*s)
       const isZoneF1 = zone.id.startsWith('F');
       if (isFirstFloor !== isZoneF1) continue;
 

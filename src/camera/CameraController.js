@@ -164,6 +164,11 @@ export class CameraController {
       this.orbitControls.update();
     } else {
       this.orbitControls.enabled = false;
+      const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+      euler.setFromQuaternion(this.camera.quaternion);
+      euler.x = 0;
+      euler.z = 0;
+      this.camera.quaternion.setFromEuler(euler);
       if (player) {
         this.camera.position.copy(player.position);
       }
@@ -208,11 +213,14 @@ export class CameraController {
       const dist = this._clampBoom(this._pivot, this._fwd, maxDist, collisionSystem);
 
       const minCamY = player.feetElevation + 0.55 * WORLD_SCALE;
-      this.camera.position.set(
-        this._pivot.x + this._fwd.x * dist,
-        Math.max(minCamY, this._pivot.y + this._fwd.y * dist + (isFront ? 0.12 : 0.30) * WORLD_SCALE),
-        this._pivot.z + this._fwd.z * dist
-      );
+      const camX = this._pivot.x + this._fwd.x * dist;
+      const camZ = this._pivot.z + this._fwd.z * dist;
+      let camY = Math.max(minCamY, this._pivot.y + this._fwd.y * dist + (isFront ? 0.12 : 0.30) * WORLD_SCALE);
+      if (collisionSystem?.getCeilingElevation) {
+        const ceilY = collisionSystem.getCeilingElevation(camX, camZ, player.feetElevation, (camY - player.feetElevation) + 0.5 * WORLD_SCALE);
+        camY = Math.min(camY, ceilY - 0.30 * WORLD_SCALE);
+      }
+      this.camera.position.set(camX, camY, camZ);
     }
   }
 
@@ -225,46 +233,52 @@ export class CameraController {
     this._ray.origin.copy(origin);
     this._ray.direction.copy(direction).normalize();
 
-    for (const item of collisionSystem.colliders) {
-      if (item.disabled) continue;
-      const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
+    const checkBoxList = (list) => {
+      if (!list) return;
+      for (const item of list) {
+        if (item.disabled) continue;
+        const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
 
-      if (item.obb) {
-        const { cx, cz, halfW, minZ, maxZ, yaw } = item.obb;
-        const cos = Math.cos(yaw);
-        const sin = Math.sin(yaw);
-        const dx = origin.x - cx;
-        const dz = origin.z - cz;
-        this._ray.origin.set(dx * cos - dz * sin, origin.y, dx * sin + dz * cos);
-        this._ray.direction.set(
-          direction.x * cos - direction.z * sin,
-          direction.y,
-          direction.x * sin + direction.z * cos
-        ).normalize();
-        this._box3.min.set(-halfW, zmin, minZ);
-        this._box3.max.set(halfW, zmax, maxZ);
+        if (item.obb) {
+          const { cx, cz, halfW, minZ, maxZ, yaw } = item.obb;
+          const cos = Math.cos(yaw);
+          const sin = Math.sin(yaw);
+          const dx = origin.x - cx;
+          const dz = origin.z - cz;
+          this._ray.origin.set(dx * cos - dz * sin, origin.y, dx * sin + dz * cos);
+          this._ray.direction.set(
+            direction.x * cos - direction.z * sin,
+            direction.y,
+            direction.x * sin + direction.z * cos
+          ).normalize();
+          this._box3.min.set(-halfW, zmin, minZ);
+          this._box3.max.set(halfW, zmax, maxZ);
+
+          if (this._ray.intersectBox(this._box3, this._hit)) {
+            const d = this._ray.origin.distanceTo(this._hit);
+            if (d < best) {
+              best = Math.max(0.05 * WORLD_SCALE, Math.min(d * 0.85, d - BOOM_MIN_CLEARANCE));
+            }
+          }
+          this._ray.origin.copy(origin);
+          this._ray.direction.copy(direction).normalize();
+          continue;
+        }
+
+        this._box3.min.set(xmin, zmin, -ymax);
+        this._box3.max.set(xmax, zmax, -ymin);
 
         if (this._ray.intersectBox(this._box3, this._hit)) {
-          const d = this._ray.origin.distanceTo(this._hit);
+          const d = origin.distanceTo(this._hit);
           if (d < best) {
-            best = Math.max(BOOM_MIN_CLEARANCE, d - BOOM_MIN_CLEARANCE);
+            best = Math.max(0.05 * WORLD_SCALE, Math.min(d * 0.85, d - BOOM_MIN_CLEARANCE));
           }
         }
-        this._ray.origin.copy(origin);
-        this._ray.direction.copy(direction).normalize();
-        continue;
       }
+    };
 
-      this._box3.min.set(xmin, zmin, -ymax);
-      this._box3.max.set(xmax, zmax, -ymin);
-
-      if (this._ray.intersectBox(this._box3, this._hit)) {
-        const d = origin.distanceTo(this._hit);
-        if (d < best) {
-          best = Math.max(BOOM_MIN_CLEARANCE, d - BOOM_MIN_CLEARANCE);
-        }
-      }
-    }
+    checkBoxList(collisionSystem.colliders);
+    checkBoxList(collisionSystem.slabs);
     return best;
   }
 }

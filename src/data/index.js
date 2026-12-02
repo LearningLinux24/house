@@ -24,15 +24,6 @@ function scaleFloor(floor, s) {
       ...solid,
       box: solid.box.map(coord => coord * s)
     })),
-    garageWedge: floor.garageWedge ? {
-      ...floor.garageWedge,
-      xMin: floor.garageWedge.xMin * s,
-      xMax: floor.garageWedge.xMax * s,
-      yMin: floor.garageWedge.yMin * s,
-      yMax: floor.garageWedge.yMax * s,
-      zMin: floor.garageWedge.zMin * s,
-      zMaxAtNorth: floor.garageWedge.zMaxAtNorth * s
-    } : undefined,
     zones: (floor.zones || []).map(zone => ({
       ...zone,
       bounds: zone.bounds ? zone.bounds.map(coord => coord * s) : undefined
@@ -145,6 +136,10 @@ export function getAllTeleports() {
 
 export function getAllZones() {
   return FLOORS.flatMap(f => f.zones);
+}
+
+export function getAllSlabs() {
+  return FLOORS.flatMap(f => f.solids.filter(s => s.type === 'slab'));
 }
 
 export function getSpawnPoint() {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_SCALE } from '../config/constants.js';
+import { mergeGroupByMaterial } from './GeometryBatcher.js';
 
 export class VehicleManager {
   constructor(materials, collision) {
@@ -47,8 +48,27 @@ export class VehicleManager {
     this.engineGain = null;
     this.engineOsc1 = null;
     this.engineOsc2 = null;
+    this.engineOscGain2 = null;
     this.engineFilter = null;
     this.isEngineRunning = false;
+    this._engineStopTimer = null;
+
+    // Reusable scratch vectors & caches
+    this._mouse = new THREE.Vector2();
+    this._camDir = new THREE.Vector3();
+    this._tmpVec = new THREE.Vector3();
+    this._seatPos = new THREE.Vector3();
+    this._eyePos = new THREE.Vector3();
+    this._chasePos = new THREE.Vector3();
+    this._lookTarget = new THREE.Vector3();
+    this._nearestWorld = new THREE.Vector3();
+    this._upAxis = new THREE.Vector3(0, 1, 0);
+    this._groundObstacles = null;
+    this._groundObsColliderCount = -1;
+    this._activePlayer = null;
+    this._activeAvatar = null;
+    this._activeCameraCtrl = null;
+    this._activeUi = null;
 
     // Mesh references
     this.carGroup = null;
@@ -103,9 +123,31 @@ export class VehicleManager {
     return this.audioCtx;
   }
 
+  _teardownEngineAudioNodes() {
+    if (this._engineStopTimer) {
+      clearTimeout(this._engineStopTimer);
+      this._engineStopTimer = null;
+    }
+    try { if (this.engineOsc1) { this.engineOsc1.stop(); this.engineOsc1.disconnect(); } } catch {}
+    try { if (this.engineOsc2) { this.engineOsc2.stop(); this.engineOsc2.disconnect(); } } catch {}
+    try { if (this.engineOscGain2) this.engineOscGain2.disconnect(); } catch {}
+    try { if (this.engineFilter) this.engineFilter.disconnect(); } catch {}
+    try { if (this.engineGain) this.engineGain.disconnect(); } catch {}
+    this.engineOsc1 = null;
+    this.engineOsc2 = null;
+    this.engineOscGain2 = null;
+    this.engineFilter = null;
+    this.engineGain = null;
+    this.isEngineRunning = false;
+  }
+
   startEngineAudio() {
     const ctx = this.ensureAudioContext();
-    if (!ctx || this.isEngineRunning) return;
+    if (!ctx) return;
+    if (this._engineStopTimer) {
+      this._teardownEngineAudioNodes();
+    }
+    if (this.isEngineRunning) return;
 
     try {
       this.engineGain = ctx.createGain();
@@ -126,12 +168,12 @@ export class VehicleManager {
       this.engineOsc2.type = 'sawtooth';
       this.engineOsc2.frequency.setValueAtTime(72, ctx.currentTime);
 
-      const oscGain2 = ctx.createGain();
-      oscGain2.gain.setValueAtTime(0.35, ctx.currentTime);
+      this.engineOscGain2 = ctx.createGain();
+      this.engineOscGain2.gain.setValueAtTime(0.35, ctx.currentTime);
 
       this.engineOsc1.connect(this.engineFilter);
-      this.engineOsc2.connect(oscGain2);
-      oscGain2.connect(this.engineFilter);
+      this.engineOsc2.connect(this.engineOscGain2);
+      this.engineOscGain2.connect(this.engineFilter);
 
       this.engineFilter.connect(this.engineGain);
       this.engineGain.connect(ctx.destination);
@@ -163,22 +205,18 @@ export class VehicleManager {
 
   stopEngineAudio() {
     if (!this.isEngineRunning || !this.audioCtx) return;
+    this.isEngineRunning = false;
     try {
       const now = this.audioCtx.currentTime;
       if (this.engineGain) {
         this.engineGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
       }
-      setTimeout(() => {
-        try {
-          if (this.engineOsc1) this.engineOsc1.stop();
-          if (this.engineOsc2) this.engineOsc2.stop();
-        } catch {}
-        this.isEngineRunning = false;
-        this.engineOsc1 = null;
-        this.engineOsc2 = null;
+      if (this._engineStopTimer) clearTimeout(this._engineStopTimer);
+      this._engineStopTimer = setTimeout(() => {
+        this._teardownEngineAudioNodes();
       }, 260);
     } catch {
-      this.isEngineRunning = false;
+      this._teardownEngineAudioNodes();
     }
   }
 
@@ -1034,6 +1072,7 @@ export class VehicleManager {
       caliperMesh.position.set(-0.16 * s, 0.48 * s, 0);
       wheelAssembly.add(caliperMesh);
 
+      mergeGroupByMaterial(wheelAssembly);
       return wheelAssembly;
     };
 
@@ -1083,6 +1122,19 @@ export class VehicleManager {
     this.interactiveHitMesh = hitMesh;
 
     this.carGroup.userData = { isVehicle: true, vehicle: this };
+
+    mergeGroupByMaterial(this.carGroup, {
+      excludeMeshes: new Set([
+        this.steeringGroupFL,
+        this.steeringGroupFR,
+        rearPosRL,
+        rearPosRR,
+        this.interiorSteeringWheel,
+        hitMesh,
+        ...this.headlightMeshes,
+        ...this.taillightMeshes
+      ])
+    });
 
     this.rootGroup.add(this.carGroup);
     scene.add(this.rootGroup);
@@ -1185,10 +1237,16 @@ export class VehicleManager {
     this.playDoorAudio();
     this.startEngineAudio();
 
+    this._activePlayer = player;
+    this._activeAvatar = avatar;
+    this._activeCameraCtrl = cameraCtrl;
+    this._activeUi = ui;
+
     // Position player avatar in the FRONT DRIVER'S SEAT (India Right-Hand Drive: X = -1.15s, Z = +0.25s)
-    const driverSeatPos = this.carGroup.localToWorld(new THREE.Vector3(-1.15 * s, 1.35 * s, 0.25 * s));
+    this._seatPos.set(-1.15 * s, 1.35 * s, 0.25 * s);
+    this.carGroup.localToWorld(this._seatPos);
     if (avatar) {
-      avatar.setSitting(driverSeatPos, this.yaw);
+      avatar.setSitting(this._seatPos, this.yaw);
     }
 
     // Ensure First-Person mode is active if player entered from Orbit mode
@@ -1203,12 +1261,14 @@ export class VehicleManager {
     this.cameraMode = 'cockpit';
 
     // Position camera directly at FRONT DRIVER'S EYE LEVEL (India RHD: X = -1.15s, Y = 3.22s, Z = +0.35s)
-    const eyeWorldPos = this.carGroup.localToWorld(new THREE.Vector3(-1.15 * s, 3.22 * s, 0.35 * s));
+    this._eyePos.set(-1.15 * s, 3.22 * s, 0.35 * s);
+    this.carGroup.localToWorld(this._eyePos);
     if (cameraCtrl && cameraCtrl.camera) {
-      cameraCtrl.camera.position.copy(eyeWorldPos);
+      cameraCtrl.camera.position.copy(this._eyePos);
       // Point camera straight FORWARD along car heading (+Z local) looking past steering wheel over hood
-      const forwardTarget = this.carGroup.localToWorld(new THREE.Vector3(-1.15 * s, 2.75 * s, 30.0 * s));
-      cameraCtrl.camera.lookAt(forwardTarget);
+      this._lookTarget.set(-1.15 * s, 2.75 * s, 30.0 * s);
+      this.carGroup.localToWorld(this._lookTarget);
+      cameraCtrl.camera.lookAt(this._lookTarget);
     }
 
     if (ui) {
@@ -1221,22 +1281,29 @@ export class VehicleManager {
     if (!this.isDriving) return;
     this.isDriving = false;
     this.velocity = 0;
+    this._activePlayer = null;
+    this._activeAvatar = null;
+    this._activeCameraCtrl = null;
+    this._activeUi = null;
     this.stopEngineAudio();
     this.playDoorAudio();
 
     const s = WORLD_SCALE;
 
     // Safely teleport player standing outside driver's side door (India RHD: exit on right side X = -3.4s)
-    const exitWorldPos = this.carGroup.localToWorld(new THREE.Vector3(-3.4 * s, 0, 0.25 * s));
-    let spawnX = exitWorldPos.x;
-    let spawnZ = exitWorldPos.z;
-    if (this.collision) {
-      const [cleanX, cleanZ] = this.collision.resolveWallCollisions(spawnX, spawnZ, player.config.radius, this.posY);
-      spawnX = cleanX;
-      spawnZ = cleanZ;
+    this._seatPos.set(-3.4 * s, 0, 0.25 * s);
+    this.carGroup.localToWorld(this._seatPos);
+    let spawnX = this._seatPos.x;
+    let spawnZ = this._seatPos.z;
+    if (player) {
+      if (this.collision) {
+        const [cleanX, cleanZ] = this.collision.resolveWallCollisions(spawnX, spawnZ, player.config.radius, this.posY);
+        spawnX = cleanX;
+        spawnZ = cleanZ;
+      }
+      player.position.set(spawnX, this.posY + player.config.eyeHeight, spawnZ);
+      player.feetElevation = this.posY;
     }
-    player.position.set(spawnX, this.posY + player.config.eyeHeight, spawnZ);
-    player.feetElevation = this.posY;
 
     // Restore standing avatar pose
     if (avatar) {
@@ -1259,11 +1326,13 @@ export class VehicleManager {
   }
 
   handleOrbitClick(event, camera, player, avatar, cameraCtrl, ui) {
-    const mouse = new THREE.Vector2(
+    if (!this.rootGroup.visible || !this.interactiveHitMesh) return;
+    this._mouse.set(
       (event.clientX / window.innerWidth) * 2 - 1,
       -(event.clientY / window.innerHeight) * 2 + 1
     );
-    this.raycaster.setFromCamera(mouse, camera);
+    this.raycaster.far = Infinity;
+    this.raycaster.setFromCamera(this._mouse, camera);
     const intersects = this.raycaster.intersectObject(this.interactiveHitMesh, false);
 
     if (intersects.length > 0) {
@@ -1338,7 +1407,7 @@ export class VehicleManager {
         const gDoor = doorManager.doors.find(d => d.id === 'G2');
         if (gDoor) {
           garageDoorColliderId = gDoor.collider?.id || 'G2-COL';
-          if (gDoor.isOpen && gDoor.currentOffsetY && gDoor.currentOffsetY > 5.10 * s) {
+          if ((gDoor.currentOffsetY || 0) > 5.10 * s) {
             isGarageDoorOpen = true;
           }
         }
@@ -1422,34 +1491,38 @@ export class VehicleManager {
       this.updateEngineAudio();
 
       // Keep player position synchronized with FRONT DRIVER SEAT (India Right-Hand Drive: X = -1.15s, Z = +0.25s)
-      const driverSeatPos = this.carGroup.localToWorld(new THREE.Vector3(-1.15 * s, 1.35 * s, 0.25 * s));
-      player.position.copy(driverSeatPos);
-      player.feetElevation = this.posY;
-
-      // Keep avatar sitting in driver seat
-      if (avatar) {
-        avatar.setSitting(driverSeatPos, this.yaw);
+      this._seatPos.set(-1.15 * s, 1.35 * s, 0.25 * s);
+      this.carGroup.localToWorld(this._seatPos);
+      if (player) {
+        player.position.copy(this._seatPos);
+        player.feetElevation = this.posY;
       }
 
-      // Camera Positioning (Cockpit Driver View vs Chase Cam)
-      if (cameraCtrl && cameraCtrl.camera) {
+      // Keep avatar sitting in driver seat without allocation
+      if (avatar) {
+        avatar.setSitting(this._seatPos, this.yaw);
+      }
+
+      // Camera Positioning (Cockpit Driver View vs Chase Cam, guarding Orbit mode)
+      if (cameraCtrl && cameraCtrl.camera && !cameraCtrl.isOrbitMode) {
         this.cameraCtrl = cameraCtrl;
         if (this.cameraMode === 'cockpit') {
-          // Camera placed directly at FRONT DRIVER'S EYE LEVEL (India RHD: X = -1.15s, Z = +0.35s, Y = 3.22s)
-          const eyeWorldPos = this.carGroup.localToWorld(new THREE.Vector3(-1.15 * s, 3.22 * s, 0.35 * s));
-          cameraCtrl.camera.position.copy(eyeWorldPos);
+          this._eyePos.set(-1.15 * s, 3.22 * s, 0.35 * s);
+          this.carGroup.localToWorld(this._eyePos);
+          cameraCtrl.camera.position.copy(this._eyePos);
 
-          // Rotate camera yaw with car turn while preserving mouse pitch/yaw freelook
+          // Rotate around world UP axis cleanly so car turns never introduce camera roll
           if (angularVelocity !== 0) {
-            cameraCtrl.camera.rotation.y += angularVelocity * dt;
+            cameraCtrl.camera.rotateOnWorldAxis(this._upAxis, angularVelocity * dt);
           }
         } else {
-          // Elevated Third-Person Chase Cam smoothly framing SUV silhouette and road ahead
-          const chaseCamPos = this.carGroup.localToWorld(new THREE.Vector3(0, 8.0 * s, -16.5 * s));
-          cameraCtrl.camera.position.lerp(chaseCamPos, Math.min(1.0, dt * 8));
+          this._chasePos.set(0, 8.0 * s, -16.5 * s);
+          this.carGroup.localToWorld(this._chasePos);
+          cameraCtrl.camera.position.lerp(this._chasePos, Math.min(1.0, dt * 8));
 
-          const lookTarget = this.carGroup.localToWorld(new THREE.Vector3(0, 2.5 * s, 6.0 * s));
-          cameraCtrl.camera.lookAt(lookTarget);
+          this._lookTarget.set(0, 2.5 * s, 6.0 * s);
+          this.carGroup.localToWorld(this._lookTarget);
+          cameraCtrl.camera.lookAt(this._lookTarget);
         }
       }
 
@@ -1457,7 +1530,7 @@ export class VehicleManager {
     }
 
     // ── 2. On-Foot Proximity Reticle Raycast Targeting ────────────────────────
-    if (!player || !cameraCtrl || cameraCtrl.isOrbitMode) {
+    if (!player || !cameraCtrl || cameraCtrl.isOrbitMode || !this.rootGroup.visible) {
       this.targetedCar = null;
       this.isDirectHit = false;
       this.targetedDistance = Infinity;
@@ -1488,6 +1561,7 @@ export class VehicleManager {
 
     const maxRayReach = surfaceDist + 9.5 * s;
 
+    this.raycaster.far = 16 * s;
     this.raycaster.setFromCamera({ x: 0, y: 0 }, cameraCtrl.camera);
     const intersects = this.raycaster.intersectObject(this.interactiveHitMesh, false);
 
@@ -1498,17 +1572,16 @@ export class VehicleManager {
       this.promptLabel = '[E] Enter Car';
     } else {
       // Look direction fallback if close to ANY side or corner of the car
-      const camDir = new THREE.Vector3();
-      cameraCtrl.camera.getWorldDirection(camDir);
-      const nearestWorld = new THREE.Vector3(
+      cameraCtrl.camera.getWorldDirection(this._camDir);
+      this._nearestWorld.set(
         this.posX + clampedLX * cos + clampedLZ * sin,
         this.posY + 2.0 * s,
         this.posZ - clampedLX * sin + clampedLZ * cos
       );
-      const toCar = new THREE.Vector3().subVectors(nearestWorld, cameraCtrl.camera.position);
-      const d = toCar.length();
-      if (d > 0.001) toCar.divideScalar(d);
-      const dot = camDir.dot(toCar);
+      this._tmpVec.subVectors(this._nearestWorld, cameraCtrl.camera.position);
+      const d = this._tmpVec.length();
+      if (d > 0.001) this._tmpVec.divideScalar(d);
+      const dot = this._camDir.dot(this._tmpVec);
 
       if ((dot > 0.72 || surfaceDist <= 2.4 * s) && surfaceDist <= surfaceReach) {
         this.targetedCar = this;
@@ -1549,7 +1622,13 @@ export class VehicleManager {
 
     const carMinElev = groundY + 0.52 * s;
     const carMaxElev = groundY + height;
-    const obstacles = this.collision?.colliders || [];
+    const allObstacles = this.collision?.colliders || [];
+    if (!this._groundObstacles || this._groundObsColliderCount !== allObstacles.length) {
+      const groundLimit = 6.0 * s;
+      this._groundObsColliderCount = allObstacles.length;
+      this._groundObstacles = allObstacles.filter(c => c && c.box && c.box[4] < groundLimit);
+    }
+    const obstacles = this._groundObstacles;
 
     const resolveAgainstBox = (item) => {
       if (!item || item === this.carCollider) return;
@@ -1652,7 +1731,13 @@ export class VehicleManager {
     const isVisible = (filter === 'all' || filter === 'ground_floor');
     this.rootGroup.visible = isVisible;
     if (!isVisible && this.isDriving) {
-      this.stopEngineAudio();
+      if (this._activePlayer) {
+        this.exitCar(this._activePlayer, this._activeAvatar, this._activeCameraCtrl, this._activeUi);
+      } else {
+        this.isDriving = false;
+        this.velocity = 0;
+        this.stopEngineAudio();
+      }
     }
   }
 

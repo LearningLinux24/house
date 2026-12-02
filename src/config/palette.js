@@ -22,7 +22,7 @@ export const PALETTE = {
     metalness: 0.0,
     textureKey: 'interiorPaint',
     tileRepeatFt: 8,
-    bumpScale: 0.008,
+    noBump: true,
     envMapIntensity: 0.30
   },
   lintel: {
@@ -31,7 +31,7 @@ export const PALETTE = {
     metalness: 0.0,
     textureKey: 'interiorPaint',
     tileRepeatFt: 8,
-    bumpScale: 0.008,
+    noBump: true,
     envMapIntensity: 0.30
   },
   plinth: {
@@ -92,7 +92,8 @@ export const PALETTE = {
     metalness: 0.0,
     textureKey: 'interiorPaint',
     tileRepeatFt: 8,
-    bumpScale: 0.008
+    noBump: true,
+    envMapIntensity: 0.30
   },
   duct_cap: {
     color: '#222222',
@@ -245,8 +246,6 @@ export const PALETTE = {
     color: '#F9F8F5',
     roughness: 0.09,
     metalness: 0.0,
-    physical: true,
-    clearcoat: 0.85,
     interiorEnv: true,
     envMapIntensity: 1.1
   },
@@ -389,7 +388,7 @@ export const PALETTE = {
     metalness: 0.0,
     textureKey: 'vitrifiedTile',
     tileRepeatFt: 4,
-    bumpScale: 0.008,
+    noBump: true,
     interiorEnv: true,
     envMapIntensity: 0.82
   },
@@ -447,7 +446,7 @@ export const PALETTE = {
     metalness: 0.0,
     textureKey: 'makranaMarble',
     tileRepeatFt: 4,
-    bumpScale: 0.006,
+    noBump: true,
     interiorEnv: true,
     envMapIntensity: 0.90
   },
@@ -501,7 +500,8 @@ export const PALETTE = {
     metalness: 0.0,
     textureKey: 'interiorPaint',
     tileRepeatFt: 8,
-    bumpScale: 0.008
+    noBump: true,
+    envMapIntensity: 0.30
   },
   'M-GYM-RUBBER': {
     color: '#1C1D1F',

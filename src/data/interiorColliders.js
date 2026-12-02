@@ -113,15 +113,6 @@ export const INTERIOR_COLLIDERS = [
     isStepable: true
   },
   {
-    id: 'COL-KIT-05',
-    fitoutId: 'KIT-05',
-    name: 'Kitchen Stainless Steel Sink',
-    floor: 'ground_floor',
-    box: [16.500, 19.000, 4.500, 6.200, 1.500, 4.250],
-    type: 'interior_furniture',
-    isStepable: true
-  },
-  {
     id: 'COL-KIT-11',
     fitoutId: 'KIT-11',
     name: 'Kitchen Refrigerator',
@@ -354,15 +345,6 @@ export const INTERIOR_COLLIDERS = [
     isStepable: true
   },
   {
-    id: 'COL-KF-05',
-    fitoutId: 'KF-05',
-    name: '1F Kitchen Double Sink Counter',
-    floor: 'first_floor',
-    box: [3.625, 5.500, 6.500, 9.000, 12.000, 14.600],
-    type: 'interior_furniture',
-    isStepable: true
-  },
-  {
     id: 'COL-KF-11',
     fitoutId: 'KF-11',
     name: '1F Refrigerator',
@@ -416,7 +398,7 @@ export const INTERIOR_COLLIDERS = [
     fitoutId: 'LB-06',
     name: '1F Lobby Coffee Table',
     floor: 'first_floor',
-    box: [20.600, 22.900, 5.600, 7.400, 12.000, 13.400],
+    box: [20.800, 22.800, 5.500, 8.000, 12.000, 13.400],
     type: 'interior_furniture',
     isStepable: true
   },
@@ -425,7 +407,7 @@ export const INTERIOR_COLLIDERS = [
     fitoutId: 'LB-07',
     name: '1F TV Console Unit',
     floor: 'first_floor',
-    box: [24.800, 25.950, 4.100, 8.900, 12.000, 13.800],
+    box: [24.750, 26.000, 4.000, 8.000, 12.000, 13.300],
     type: 'interior_furniture',
     isStepable: true
   },
@@ -617,6 +599,15 @@ export const INTERIOR_COLLIDERS = [
     type: 'interior_furniture',
     isStepable: true
   },
+  {
+    id: 'COL-CH-13',
+    fitoutId: 'CH-13',
+    name: '1F Child Bookshelf',
+    floor: 'first_floor',
+    box: [48.250, 49.250, 20.000, 23.000, 12.000, 18.000],
+    type: 'interior_furniture',
+    isStepable: false
+  },
 
   // =========================================================================
   // 11. FIRST FLOOR · MANDIR / PRAYER ROOM
@@ -741,6 +732,189 @@ export const INTERIOR_COLLIDERS = [
     name: 'North Terrace Planter Box 4',
     floor: 'first_floor',
     box: [47.600, 48.600, 17.500, 21.500, 22.500, 23.800],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+
+  // Terrace Glazed Windows, Studio Equipment & Garden Upgrade Colliders
+  {
+    id: 'COL-TER-GYM-WIN-E-GLZ',
+    fitoutId: 'TER-GYM-WIN-E-GLZ',
+    name: 'Terrace Gym East Glazed Window',
+    floor: 'first_floor',
+    box: [3.500, 10.500, -0.450, -0.350, 25.500, 29.500],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-GYM-WIN-W-GLZ',
+    fitoutId: 'TER-GYM-WIN-W-GLZ',
+    name: 'Terrace Gym West Glazed Window',
+    floor: 'first_floor',
+    box: [3.500, 10.500, 23.550, 23.650, 25.500, 29.500],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-GYM-BIKE',
+    name: 'Terrace Gym Stationary Spin Bike',
+    floor: 'first_floor',
+    box: [9.120, 10.680, 7.450, 9.150, 22.580, 24.800],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-GYM-WEIGHT-TREE',
+    name: 'Terrace Gym Weight Tree Tower',
+    floor: 'first_floor',
+    box: [9.500, 10.900, 1.500, 2.900, 22.580, 26.000],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-GYM-CONSOLE',
+    name: 'Terrace Yoga Wellness Console',
+    floor: 'first_floor',
+    box: [12.420, 13.880, 16.600, 20.400, 22.580, 26.000],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-GYM-PLANT',
+    name: 'Terrace Yoga Corner Palm Planter',
+    floor: 'first_floor',
+    box: [0.800, 1.900, 21.300, 22.400, 22.580, 25.500],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-URN-1',
+    fitoutId: 'TER-POT-URN-1',
+    name: 'Terrace North-West Corner Tall Urn',
+    floor: 'first_floor',
+    box: [46.500, 48.500, 22.000, 23.500, 22.500, 25.700],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-URN-2',
+    fitoutId: 'TER-POT-URN-2',
+    name: 'Terrace North-East Corner Tall Urn',
+    floor: 'first_floor',
+    box: [46.500, 48.500, 0.200, 1.800, 22.500, 25.700],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-SQ-1',
+    fitoutId: 'TER-POT-SQ-1',
+    name: 'Modern Square Stone Planter 1',
+    floor: 'first_floor',
+    box: [43.500, 45.200, 4.000, 5.700, 22.500, 26.100],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-SQ-2',
+    fitoutId: 'TER-POT-SQ-2',
+    name: 'Modern Square Stone Planter 2',
+    floor: 'first_floor',
+    box: [43.500, 45.200, 8.500, 10.200, 22.500, 25.300],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-SQ-3',
+    fitoutId: 'TER-POT-SQ-3',
+    name: 'Modern Square Stone Planter 3',
+    floor: 'first_floor',
+    box: [43.500, 45.200, 13.500, 15.200, 22.500, 25.300],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-SQ-4',
+    fitoutId: 'TER-POT-SQ-4',
+    name: 'Modern Square Stone Planter 4',
+    floor: 'first_floor',
+    box: [43.500, 45.200, 18.000, 19.700, 22.500, 26.100],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-RD-1',
+    fitoutId: 'TER-POT-RD-1',
+    name: 'Terracotta Round Pot 1',
+    floor: 'first_floor',
+    box: [39.500, 41.000, 3.000, 4.500, 22.500, 24.700],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-RD-2',
+    fitoutId: 'TER-POT-RD-2',
+    name: 'Terracotta Round Pot 2',
+    floor: 'first_floor',
+    box: [39.500, 41.000, 6.000, 7.500, 22.500, 24.700],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-RD-3',
+    fitoutId: 'TER-POT-RD-3',
+    name: 'Terracotta Round Pot 3',
+    floor: 'first_floor',
+    box: [39.500, 41.000, 11.000, 12.500, 22.500, 24.700],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-RD-4',
+    fitoutId: 'TER-POT-RD-4',
+    name: 'Terracotta Round Pot 4',
+    floor: 'first_floor',
+    box: [39.500, 41.000, 16.500, 18.000, 22.500, 24.700],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-POT-RD-5',
+    fitoutId: 'TER-POT-RD-5',
+    name: 'Terracotta Round Pot 5',
+    floor: 'first_floor',
+    box: [39.500, 41.000, 19.500, 21.000, 22.500, 24.700],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-SOUTH-BED',
+    name: 'Terrace South Terracotta Hedge Planter',
+    floor: 'first_floor',
+    box: [31.200, 45.200, 0.375, 2.025, 22.500, 24.400],
+    type: 'interior_furniture',
+    isStepable: false
+  },
+  {
+    id: 'COL-TER-PERGOLA-SOFA-N',
+    name: 'Terrace Pergola North Lounge Sofa',
+    floor: 'first_floor',
+    box: [19.900, 24.300, 20.150, 22.050, 22.580, 24.300],
+    type: 'interior_furniture',
+    isStepable: true
+  },
+  {
+    id: 'COL-TER-PERGOLA-SOFA-W',
+    name: 'Terrace Pergola West Lounge Sofa',
+    floor: 'first_floor',
+    box: [19.000, 20.800, 16.000, 19.200, 22.580, 24.300],
+    type: 'interior_furniture',
+    isStepable: true
+  },
+  {
+    id: 'COL-TER-PERGOLA-TABLE',
+    name: 'Terrace Pergola Coffee Table',
+    floor: 'first_floor',
+    box: [21.150, 23.450, 17.150, 18.650, 22.580, 23.800],
     type: 'interior_furniture',
     isStepable: true
   }

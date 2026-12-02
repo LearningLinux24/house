@@ -9,6 +9,11 @@ export class HouseBuilder {
     this.rootGroup.name = 'HouseStructure';
 
     this.floorGroups = new Map();
+    this.midSlabGroup = new THREE.Group();
+    this.midSlabGroup.name = 'GF_MidSlabs';
+    this.rootGroup.add(this.midSlabGroup);
+    this.ffRoofAndTerraceGroup = null;
+
     this._offsetMatCache = new Map();
     this.slabMeshes = [];
     this.topRoofMeshes = [];
@@ -62,13 +67,40 @@ export class HouseBuilder {
     const floorGroup = new THREE.Group();
     floorGroup.name = `Floor_${floorData.id}`;
 
-    // 1. Build standard structural box solids with continuous world-space UVs
+    const staticGroup = new THREE.Group();
+    staticGroup.name = floorData.id === 'ground_floor' ? 'GF_Static' : 'FF_Static';
+    floorGroup.add(staticGroup);
+
+    let roofTerraceGroup = null;
+    if (floorData.id === 'first_floor') {
+      roofTerraceGroup = new THREE.Group();
+      roofTerraceGroup.name = 'FF_RoofAndTerrace';
+      this.ffRoofAndTerraceGroup = roofTerraceGroup;
+      floorGroup.add(roofTerraceGroup);
+    }
+
+    // 1. Build standard structural box solids with continuous world-space UVs into visibility-safe batch buckets
     floorData.solids.forEach(item => {
       // Skip invisible collision-only volumes (e.g. balcony railing colliders)
       if (item.type === 'railing_collider') return;
 
       const mesh = this.createBoxMesh(item);
-      floorGroup.add(mesh);
+      let targetGroup = staticGroup;
+
+      if (floorData.id === 'ground_floor' && item.type === 'slab' && item.box[5] <= 20.0 * WORLD_SCALE) {
+        targetGroup = this.midSlabGroup; // Parented directly on rootGroup so 1F floor filter keeps SL1-SL4 visible
+      } else if (
+        floorData.id === 'first_floor' &&
+        (item.id?.startsWith('TER-') || (item.type === 'slab' && item.box[5] > 20.0 * WORLD_SCALE))
+      ) {
+        targetGroup = roofTerraceGroup;
+      }
+
+      targetGroup.add(mesh);
+
+      if (item.type === 'step' || item.type === 'tread') {
+        this._addStepNosing(targetGroup, mesh, item.box[1] - item.box[0], item.box[5] - item.box[4], item.box[3] - item.box[2]);
+      }
 
       if (item.id && item.id.startsWith('TER-')) {
         this.terraceMeshes.push(mesh);
@@ -77,8 +109,7 @@ export class HouseBuilder {
       // Track roof/slab meshes for smart multi-floor visibility
       if (item.type === 'slab') {
         this.slabMeshes.push(mesh);
-        const zmax = item.box[5];
-        if (zmax > 20.0 * WORLD_SCALE) {
+        if (item.box[5] > 20.0 * WORLD_SCALE) {
           this.topRoofMeshes.push(mesh); // Top terrace roof slab (RF1-RF4)
         } else {
           this.midSlabMeshes.push(mesh); // Intermediate floor slab (SL1-SL4)
@@ -102,10 +133,16 @@ export class HouseBuilder {
       if (stairRailingGroup) {
         floorGroup.add(stairRailingGroup);
       }
+      mergeGroupByMaterial(staticGroup);
+      mergeGroupByMaterial(this.midSlabGroup);
     } else if (floorData.id === 'first_floor') {
       const upperStairRailingGroup = this.buildUpperStairRailing();
       if (upperStairRailingGroup) {
         floorGroup.add(upperStairRailingGroup);
+      }
+      mergeGroupByMaterial(staticGroup);
+      if (roofTerraceGroup) {
+        mergeGroupByMaterial(roofTerraceGroup);
       }
     }
 
@@ -115,6 +152,7 @@ export class HouseBuilder {
   }
 
   createBoxMesh(item) {
+    const s = WORLD_SCALE;
     const [xmin, xmax, ymin, ymax, zmin, zmax] = item.box;
     const sizeX = xmax - xmin;
     const sizeY = zmax - zmin; // Spec Z is Three.js Y (elevation)
@@ -138,22 +176,19 @@ export class HouseBuilder {
     const posZ = -(ymin + ymax) / 2;
 
     mesh.position.set(posX, posY, posZ);
-    mesh.castShadow = true;
+    const isFlatGround = item.type === 'ground' || item.type === 'grass' || item.id === 'TER-GYM-FL';
+    const isInteriorPlinth = item.type === 'plinth' && xmin >= 3.5 * s && xmax <= 41.3 * s && ymin >= 3.8 * s;
+    mesh.castShadow = !(isFlatGround || isInteriorPlinth);
     mesh.receiveShadow = true;
     mesh.userData = item;
-
-    // Avoid CAD seam outlines on plastered walls/slabs/grass; retain only crisp step/cap accents
-    if (item.type === 'step' || item.type === 'tread') {
-      this._addStepNosing(mesh, sizeX, sizeY, sizeZ);
-    }
 
     return mesh;
   }
 
   /**
-   * Adds a subtle brushed metallic edge trim at the front lip of granite treads & entrance steps.
+   * Adds a subtle brushed metallic edge trim as a sibling in targetGroup so steps and nosings batch cleanly.
    */
-  _addStepNosing(stepMesh, sizeX, sizeY, sizeZ) {
+  _addStepNosing(targetGroup, stepMesh, sizeX, sizeY, sizeZ) {
     const s = WORLD_SCALE;
     const ssMat = this.materials.get('M-STEEL-SS');
     const isEastStep = stepMesh.userData?.id?.startsWith('S') && !stepMesh.userData?.id?.startsWith('ST-');
@@ -167,19 +202,26 @@ export class HouseBuilder {
       // Porch entrance steps S1-S3 face West (-X)
       trimGeo = new THREE.BoxGeometry(stripThick, stripHeight, sizeZ * 0.99);
       trim.geometry = trimGeo;
-      trim.position.set(-sizeX / 2 + stripThick / 2, sizeY / 2 + stripHeight / 2 - 0.002 * s, 0);
+      trim.position.set(
+        stepMesh.position.x - sizeX / 2 + stripThick / 2,
+        stepMesh.position.y + sizeY / 2 + stripHeight / 2 - 0.002 * s,
+        stepMesh.position.z
+      );
     } else {
       // Staircase treads & D7 front entrance steps run along Y axis
       trimGeo = new THREE.BoxGeometry(sizeX * 0.99, stripHeight, stripThick);
       trim.geometry = trimGeo;
       const isUpperDownSouth = stepMesh.userData?.id?.startsWith('U');
-      const isFrontDoorStep = stepMesh.userData?.id?.startsWith('ST-EXT');
-      const zSign = isUpperDownSouth ? -1 : isFrontDoorStep ? 1 : 1;
-      trim.position.set(0, sizeY / 2 + stripHeight / 2 - 0.002 * s, zSign * (sizeZ / 2 - stripThick / 2));
+      const zSign = isUpperDownSouth ? -1 : 1;
+      trim.position.set(
+        stepMesh.position.x,
+        stepMesh.position.y + sizeY / 2 + stripHeight / 2 - 0.002 * s,
+        stepMesh.position.z + zSign * (sizeZ / 2 - stripThick / 2)
+      );
     }
     trim.castShadow = false;
     trim.receiveShadow = true;
-    stepMesh.add(trim);
+    targetGroup.add(trim);
   }
 
   _addOverlayBox(parentGroup, boxFt, matKey, {
@@ -428,9 +470,8 @@ export class HouseBuilder {
     mergeGroupByMaterial(finGroup);
     fg.add(finGroup);
 
-    // D. Terrace Open-Air Deck Tiles & Stone Parapet Coping (merged separately & registered in terraceMeshes + topRoofMeshes)
-    const terGroup = new THREE.Group();
-    terGroup.name = 'TER_SurfaceFinishes';
+    // D. Terrace Open-Air Deck Tiles & Stone Parapet Coping (merged into FF_RoofAndTerrace)
+    const terGroup = this.ffRoofAndTerraceGroup || new THREE.Group();
     const terraceTiles = [
       [14.500, 26.375, 0.000, 23.250, 22.500, 22.508],
       [26.375, 29.625, 0.000, 4.000, 22.500, 22.508],
@@ -442,20 +483,18 @@ export class HouseBuilder {
     ];
     terraceTiles.forEach(box => this._addOverlayBox(terGroup, box, 'M-TERRACE-TILE'));
 
-    // Granite / sandstone parapet coping stone along terrace parapets
+    // Granite / sandstone parapet coping stone along terrace parapets (corner-trimmed)
     const parapetCopings = [
-      [-0.040, 49.290, 23.210, 24.040, 25.750, 25.840],
+      [-0.040, 49.210, 23.210, 24.040, 25.750, 25.840],
       [49.210, 50.040, -0.790, 24.040, 25.750, 25.840],
-      [14.460, 49.250, -0.790, 0.040, 25.750, 25.840]
+      [14.460, 49.210, -0.790, 0.040, 25.750, 25.840]
     ];
     parapetCopings.forEach(box => this._addOverlayBox(terGroup, box, 'M-KOTA', { castShadow: true }));
 
-    mergeGroupByMaterial(terGroup);
-    for (const child of terGroup.children) {
-      this.terraceMeshes.push(child);
-      this.topRoofMeshes.push(child);
+    if (!this.ffRoofAndTerraceGroup) {
+      mergeGroupByMaterial(terGroup);
+      fg.add(terGroup);
     }
-    fg.add(terGroup);
   }
 
   _buildInclinedStairRailing({ name, xCad, p1Cad, p2Cad, posts }) {
@@ -479,21 +518,24 @@ export class HouseBuilder {
     [p1, p2].forEach(pt => {
       const cap = new THREE.Mesh(capGeo, ssMat);
       cap.position.copy(pt);
+      cap.castShadow = true;
       group.add(cap);
     });
 
     const collarGeo = new THREE.CylinderGeometry(0.055 * s, 0.065 * s, 0.04 * s, 10);
+    const unitPostGeo = new THREE.CylinderGeometry(0.025 * s, 0.025 * s, 1, 8);
     posts.forEach(({ ySpec, zBottom, zTop }) => {
       const postHeight = (zTop - zBottom) * s;
       if (postHeight <= 0.1 * s) return;
-      const postGeo = new THREE.CylinderGeometry(0.025 * s, 0.025 * s, postHeight, 8);
-      const postMesh = new THREE.Mesh(postGeo, ssMat);
+      const postMesh = new THREE.Mesh(unitPostGeo, ssMat);
+      postMesh.scale.set(1, postHeight, 1);
       postMesh.position.set(xCad * s, ((zBottom + zTop) * 0.5) * s, -ySpec * s);
       postMesh.castShadow = true;
       group.add(postMesh);
 
       const collar = new THREE.Mesh(collarGeo, ssMat);
       collar.position.set(xCad * s, (zBottom + 0.02) * s, -ySpec * s);
+      collar.castShadow = true;
       group.add(collar);
     });
 
@@ -550,19 +592,10 @@ export class HouseBuilder {
     const isFirstFloorActive = ffGroup ? ffGroup.visible : false;
 
     if (isFirstFloorActive) {
-      this.topRoofMeshes.forEach(mesh => {
-        mesh.visible = visible;
-      });
-      this.terraceMeshes.forEach(mesh => {
-        mesh.visible = visible;
-      });
-      this.midSlabMeshes.forEach(mesh => {
-        mesh.visible = true;
-      });
+      if (this.ffRoofAndTerraceGroup) this.ffRoofAndTerraceGroup.visible = visible;
+      this.midSlabGroup.visible = true;
     } else {
-      this.midSlabMeshes.forEach(mesh => {
-        mesh.visible = visible;
-      });
+      this.midSlabGroup.visible = visible;
     }
   }
 
@@ -574,33 +607,17 @@ export class HouseBuilder {
     if (filter === 'ground_floor') {
       if (gfGroup) gfGroup.visible = true;
       if (ffGroup) ffGroup.visible = false;
-      this.midSlabMeshes.forEach(mesh => {
-        mesh.visible = false;
-      });
+      this.midSlabGroup.visible = false;
     } else if (filter === 'first_floor') {
       if (gfGroup) gfGroup.visible = false;
       if (ffGroup) ffGroup.visible = true;
-      this.midSlabMeshes.forEach(mesh => {
-        mesh.visible = true;
-      });
-      this.topRoofMeshes.forEach(mesh => {
-        mesh.visible = false;
-      });
-      this.terraceMeshes.forEach(mesh => {
-        mesh.visible = false;
-      });
+      this.midSlabGroup.visible = true;
+      if (this.ffRoofAndTerraceGroup) this.ffRoofAndTerraceGroup.visible = false;
     } else {
       if (gfGroup) gfGroup.visible = true;
       if (ffGroup) ffGroup.visible = true;
-      this.midSlabMeshes.forEach(mesh => {
-        mesh.visible = true;
-      });
-      this.topRoofMeshes.forEach(mesh => {
-        mesh.visible = true;
-      });
-      this.terraceMeshes.forEach(mesh => {
-        mesh.visible = true;
-      });
+      this.midSlabGroup.visible = true;
+      if (this.ffRoofAndTerraceGroup) this.ffRoofAndTerraceGroup.visible = true;
     }
   }
 
