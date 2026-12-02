@@ -494,6 +494,158 @@ export const PALETTE = {
     tileRepeatFt: 8,
     bumpScale: 0.014
   },
+
+  // --- Banaras Exterior Heritage Materials (shared 512px triplets) ---
+  'M-BNR-STONE': {
+    color: '#D8B98E',
+    roughness: 0.88,
+    metalness: 0.0,
+    textureKey: 'chunarSandstone',
+    keepTint: true,
+    bumpScale: 0.020,
+    envMapIntensity: 0.30
+  },
+  'M-BNR-STONE-WARM': {
+    color: '#C78A58',
+    roughness: 0.86,
+    metalness: 0.0,
+    textureKey: 'chunarSandstone',
+    keepTint: true,
+    bumpScale: 0.022,
+    envMapIntensity: 0.30
+  },
+  'M-BNR-STONE-DARK': {
+    color: '#8E7962',
+    roughness: 0.92,
+    metalness: 0.0,
+    textureKey: 'chunarSandstone',
+    keepTint: true,
+    bumpScale: 0.022,
+    envMapIntensity: 0.25
+  },
+  'M-BNR-PAVER': {
+    color: '#C9BFA9',
+    roughness: 0.82,
+    metalness: 0.0,
+    textureKey: 'galiFlagstone',
+    keepTint: true,
+    bumpScale: 0.020,
+    envMapIntensity: 0.28
+  },
+  'M-BNR-WALL-CREAM': {
+    color: '#EFE3C8',
+    roughness: 0.92,
+    metalness: 0.0,
+    textureKey: 'banarasLimeWall',
+    keepTint: true,
+    bumpScale: 0.014,
+    envMapIntensity: 0.28
+  },
+  'M-BNR-WALL-OCHRE': {
+    color: '#DFAD68',
+    roughness: 0.91,
+    metalness: 0.0,
+    textureKey: 'banarasLimeWall',
+    keepTint: true,
+    bumpScale: 0.014,
+    envMapIntensity: 0.28
+  },
+  'M-BNR-WALL-GERUA': {
+    color: '#C96D4B',
+    roughness: 0.90,
+    metalness: 0.0,
+    textureKey: 'banarasLimeWall',
+    keepTint: true,
+    bumpScale: 0.015,
+    envMapIntensity: 0.28
+  },
+  'M-BNR-WALL-ROSE': {
+    color: '#CFA192',
+    roughness: 0.92,
+    metalness: 0.0,
+    textureKey: 'banarasLimeWall',
+    keepTint: true,
+    bumpScale: 0.014,
+    envMapIntensity: 0.28
+  },
+  'M-BNR-WALL-BLUE': {
+    color: '#7A9CB5',
+    roughness: 0.91,
+    metalness: 0.0,
+    textureKey: 'banarasLimeWall',
+    keepTint: true,
+    bumpScale: 0.014,
+    envMapIntensity: 0.28
+  },
+  'M-BNR-WALL-SAGE': {
+    color: '#9BB09A',
+    roughness: 0.92,
+    metalness: 0.0,
+    textureKey: 'banarasLimeWall',
+    keepTint: true,
+    bumpScale: 0.014,
+    envMapIntensity: 0.28
+  },
+  'M-BNR-WALL-INST': {
+    color: '#FFFFFF',
+    roughness: 0.91,
+    metalness: 0.0,
+    textureKey: 'banarasLimeWall',
+    keepTint: true,
+    bumpScale: 0.012,
+    envMapIntensity: 0.28
+  },
+  'M-BNR-TIMBER': {
+    color: '#6E4528',
+    roughness: 0.72,
+    metalness: 0.02,
+    textureKey: 'carvedTimberJaali',
+    keepTint: true,
+    bumpScale: 0.020,
+    envMapIntensity: 0.35
+  },
+  'M-BNR-TEAL-WOOD': {
+    color: '#2A6266',
+    roughness: 0.68,
+    metalness: 0.04,
+    textureKey: 'carvedTimberJaali',
+    keepTint: true,
+    bumpScale: 0.018,
+    envMapIntensity: 0.38
+  },
+  'M-BNR-SINDOOR': {
+    color: '#E04B20',
+    roughness: 0.84,
+    metalness: 0.0,
+    envMapIntensity: 0.25
+  },
+  'M-BNR-SAFFRON': {
+    color: '#F97316',
+    roughness: 0.74,
+    metalness: 0.0,
+    envMapIntensity: 0.30
+  },
+  'M-BNR-WIN-LIT': {
+    color: '#222834',
+    roughness: 0.25,
+    metalness: 0.15,
+    emissive: '#ffb85c',
+    emissiveIntensity: 0.22,
+    envMapIntensity: 0.90
+  },
+  'M-BNR-DIYA-GLOW': {
+    color: '#ffe0a3',
+    roughness: 0.30,
+    metalness: 0.0,
+    emissive: '#ff9633',
+    emissiveIntensity: 0.85
+  },
+  'M-BNR-GANGA': {
+    color: '#346D82',
+    roughness: 0.18,
+    metalness: 0.28,
+    envMapIntensity: 1.20
+  },
   'M-PAINT-INT': {
     color: '#F5EFE2',
     roughness: 0.86,

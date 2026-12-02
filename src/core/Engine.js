@@ -55,23 +55,31 @@ export class Engine {
     const interiorEnv = this.sceneManager.initInteriorEnvironment();
     this.materials.setInteriorEnvMap(interiorEnv);
 
-    // 3. Lighting & Atmospheric Environment
-    this.lighting = new Lighting(this.sceneManager.scene);
-    this.environment = new Environment(this.sceneManager.scene, this.materials);
+    // 3. Detect touch capability early so Exterior & Controls can tailor budget cleanly
+    this.isTouchDevice = checkIsTouchDevice();
+    if (this.isTouchDevice && typeof document !== 'undefined') {
+      document.body.classList.add('is-touch-device');
+    }
 
-    // 4. House Structure Builder
+    // 4. Lighting & Atmospheric Environment (Banaras Pakka Mahal Exterior)
+    this.lighting = new Lighting(this.sceneManager.scene);
+    this.environment = new Environment(this.sceneManager.scene, this.materials, {
+      isTouchDevice: this.isTouchDevice
+    });
+
+    // 5. House Structure Builder
     this.houseBuilder = new HouseBuilder(this.materials);
     FLOORS.forEach(floor => {
       this.houseBuilder.buildFloor(floor);
     });
     this.sceneManager.scene.add(this.houseBuilder.getRoot());
 
-    // 5. Fitout & Interior Builder
+    // 6. Fitout & Interior Builder
     this.fitoutBuilder = new FitoutBuilder(this.materials);
     this.fitoutBuilder.buildFitout(ALL_FITOUT, ALL_FANS, ALL_LIGHTS);
     this.sceneManager.scene.add(this.fitoutBuilder.getRoot());
 
-    // 6. Floating Room Labels
+    // 7. Floating Room Labels
     this.labels = new RoomLabelsManager();
     FLOORS.forEach(floor => {
       if (floor.labels) {
@@ -81,9 +89,10 @@ export class Engine {
     this.labels.setVisibility(false);
     this.sceneManager.scene.add(this.labels.getRoot());
 
-    // 7. Physics & Wall Collisions
+    // 8. Physics & Wall Collisions (Hero House + Exterior Neighborhood Structures/Bollards)
     const allZones = getAllZones();
-    const allColliders = getAllColliders();
+    const exteriorColliders = this.environment.getExteriorColliders ? this.environment.getExteriorColliders() : [];
+    const allColliders = [...getAllColliders(), ...exteriorColliders];
     this.collision = new CollisionSystem(allZones, allColliders, WORLD_SCALE, getAllSlabs());
 
     // 7b. Interactive Doors Manager (12 Residential Doors with Dynamic Colliders)
@@ -135,10 +144,6 @@ export class Engine {
     this.input = new InputManager();
 
     // 10b. Mobile & Tablet Touch Controls
-    this.isTouchDevice = checkIsTouchDevice();
-    if (this.isTouchDevice && typeof document !== 'undefined') {
-      document.body.classList.add('is-touch-device');
-    }
     this.touchControls = new TouchControls(this);
     if (this.isTouchDevice && this.touchControls.setTeleports) {
       this.touchControls.setTeleports(getAllTeleports());

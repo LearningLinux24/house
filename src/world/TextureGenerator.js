@@ -187,6 +187,18 @@ export class TextureGenerator {
       case 'mirrorSheen':
         result = this._buildMirrorSheen();
         break;
+      case 'chunarSandstone':
+        result = this._buildChunarSandstone(1501);
+        break;
+      case 'banarasLimeWall':
+        result = this._buildBanarasLimeWall(1502);
+        break;
+      case 'galiFlagstone':
+        result = this._buildGaliFlagstone(1503);
+        break;
+      case 'carvedTimberJaali':
+        result = this._buildCarvedTimberJaali(1504);
+        break;
       default:
         return null;
     }
@@ -1114,5 +1126,253 @@ export class TextureGenerator {
     const tex = this._toTexture(canvas, { isColor: true, clamp: true });
     this.cache.set(key, tex);
     return tex;
+  }
+
+  /**
+   * Neutral ashlar Chunar sandstone texture (tintable into buff, warm ochre, or dark plinth).
+   */
+  _buildChunarSandstone(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    // Mortar base
+    ctxA.fillStyle = 'rgb(165,156,144)';
+    ctxA.fillRect(0, 0, size, size);
+    ctxR.fillStyle = 'rgb(238,238,238)';
+    ctxR.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(64,64,64)';
+    ctxB.fillRect(0, 0, size, size);
+
+    const rows = 8;
+    const rowH = size / rows;
+    for (let r = 0; r < rows; r++) {
+      const y = r * rowH + 2;
+      const h = rowH - 4;
+      const shift = (r % 2) * 58 + Math.round((rng() - 0.5) * 20);
+      let x = -shift;
+      while (x < size) {
+        const bw = Math.round(92 + rng() * 68);
+        const dv = Math.round((rng() - 0.5) * 18);
+        const lum = clampByte(234 + dv);
+        const warm = clampByte(226 + dv);
+        const cool = clampByte(212 + dv);
+        const rv = clampByte(208 + (rng() - 0.5) * 22);
+        const bv = clampByte(178 + (rng() - 0.5) * 28);
+
+        for (const ox of [0, size, -size]) {
+          if (x + bw + ox <= 0 || x + ox >= size) continue;
+          ctxA.fillStyle = `rgb(${lum},${warm},${cool})`;
+          ctxA.fillRect(x + ox + 2, y, bw - 4, h);
+          ctxR.fillStyle = `rgb(${rv},${rv},${rv})`;
+          ctxR.fillRect(x + ox + 2, y, bw - 4, h);
+          ctxB.fillStyle = `rgb(${bv},${bv},${bv})`;
+          ctxB.fillRect(x + ox + 2, y, bw - 4, h);
+        }
+        x += bw;
+      }
+    }
+
+    // Subtle mineral grain across blocks
+    for (let i = 0; i < 3600; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const d = rng() > 0.5 ? 250 : 178;
+      ctxA.fillStyle = `rgba(${d},${d},${clampByte(d - 8)},0.16)`;
+      ctxA.fillRect(x, y, 2, 2);
+      const b = clampByte(140 + (rng() - 0.5) * 80);
+      ctxB.fillStyle = `rgba(${b},${b},${b},0.30)`;
+      ctxB.fillRect(x, y, 2, 2);
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
+    };
+  }
+
+  /**
+   * Neutral lime-washed surkhi plaster with soft trowel clouding & age fissures
+   * designed for clean color tinting across 7 Banaras haveli facade hues.
+   */
+  _buildBanarasLimeWall(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctxA.fillStyle = 'rgb(245,242,235)';
+    ctxA.fillRect(0, 0, size, size);
+    ctxR.fillStyle = 'rgb(228,228,228)';
+    ctxR.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(138,138,138)';
+    ctxB.fillRect(0, 0, size, size);
+
+    // Patina patches (tiling safe)
+    for (let i = 0; i < 360; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const rad = 12 + rng() * 34;
+      const shade = clampByte(228 + (rng() - 0.5) * 26);
+      ctxA.fillStyle = `rgba(${shade},${shade},${clampByte(shade - 6)},0.14)`;
+      const oxList = x - rad < 0 ? [0, size] : (x + rad > size ? [0, -size] : [0]);
+      const oyList = y - rad < 0 ? [0, size] : (y + rad > size ? [0, -size] : [0]);
+      for (const ox of oxList) {
+        for (const oy of oyList) {
+          ctxA.beginPath();
+          ctxA.arc(x + ox, y + oy, rad, 0, Math.PI * 2);
+          ctxA.fill();
+        }
+      }
+    }
+
+    // Fine hairline stucco cracks & weathered lime flecks
+    ctxA.strokeStyle = 'rgba(135,128,118,0.22)';
+    ctxA.lineWidth = 1.1;
+    ctxB.strokeStyle = 'rgba(85,85,85,0.45)';
+    ctxB.lineWidth = 1.2;
+    for (let i = 0; i < 42; i++) {
+      let x = rng() * size;
+      let y = rng() * size;
+      ctxA.beginPath(); ctxA.moveTo(x, y);
+      ctxB.beginPath(); ctxB.moveTo(x, y);
+      for (let s = 0; s < 4; s++) {
+        x += (rng() - 0.5) * 32;
+        y += (rng() - 0.35) * 30;
+        ctxA.lineTo(x, y);
+        ctxB.lineTo(x, y);
+      }
+      ctxA.stroke();
+      ctxB.stroke();
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
+    };
+  }
+
+  /**
+   * Staggered Varanasi Chunar flagstone street slabs with foot-worn stone sheen.
+   */
+  _buildGaliFlagstone(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctxA.fillStyle = 'rgb(112,106,96)';
+    ctxA.fillRect(0, 0, size, size);
+    ctxR.fillStyle = 'rgb(242,242,242)';
+    ctxR.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(52,52,52)';
+    ctxB.fillRect(0, 0, size, size);
+
+    const rows = 5;
+    const rowH = size / rows;
+    for (let r = 0; r < rows; r++) {
+      const y = r * rowH + 3;
+      const h = rowH - 6;
+      const shift = (r % 2) * 80;
+      let x = -shift;
+      while (x < size) {
+        const bw = Math.round(118 + rng() * 88);
+        const dv = Math.round((rng() - 0.5) * 24);
+        const cr = clampByte(226 + dv);
+        const cg = clampByte(219 + dv);
+        const cb = clampByte(206 + dv);
+        const rv = clampByte(168 + (rng() - 0.5) * 36);
+        const bv = clampByte(188 + (rng() - 0.5) * 26);
+
+        for (const ox of [0, size, -size]) {
+          if (x + bw + ox <= 0 || x + ox >= size) continue;
+          ctxA.fillStyle = `rgb(${cr},${cg},${cb})`;
+          ctxA.fillRect(x + ox + 3, y, bw - 6, h);
+          ctxR.fillStyle = `rgb(${rv},${rv},${rv})`;
+          ctxR.fillRect(x + ox + 3, y, bw - 6, h);
+          ctxB.fillStyle = `rgb(${bv},${bv},${bv})`;
+          ctxB.fillRect(x + ox + 3, y, bw - 6, h);
+        }
+        x += bw;
+      }
+    }
+
+    for (let i = 0; i < 2400; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const c = rng() > 0.5 ? 245 : 155;
+      ctxA.fillStyle = `rgba(${c},${c},${clampByte(c - 8)},0.15)`;
+      ctxA.fillRect(x, y, 2.5, 2.5);
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
+    };
+  }
+
+  /**
+   * Neutral carved timber panels + diamond lattice jaali relief (tintable to teak or painted teal).
+   */
+  _buildCarvedTimberJaali(seed) {
+    const rng = createRng(seed);
+    const { canvas: cAlb, ctx: ctxA, size } = this._makeCanvas(512);
+    const { canvas: cRough, ctx: ctxR } = this._makeCanvas(512);
+    const { canvas: cBump, ctx: ctxB } = this._makeCanvas(512);
+
+    ctxA.fillStyle = 'rgb(218,212,202)';
+    ctxA.fillRect(0, 0, size, size);
+    ctxR.fillStyle = 'rgb(162,162,162)';
+    ctxR.fillRect(0, 0, size, size);
+    ctxB.fillStyle = 'rgb(165,165,165)';
+    ctxB.fillRect(0, 0, size, size);
+
+    // Subtle vertical wood grain
+    for (let x = 0; x < size; x += 3) {
+      const dv = Math.round((rng() - 0.5) * 24);
+      const lum = clampByte(216 + dv);
+      ctxA.fillStyle = `rgb(${lum},${lum},${clampByte(lum - 4)})`;
+      ctxA.fillRect(x, 0, 2, size);
+    }
+
+    // Carved outer frame molding
+    ctxA.strokeStyle = 'rgb(122,116,108)';
+    ctxA.lineWidth = 18;
+    ctxA.strokeRect(18, 18, size - 36, size - 36);
+    ctxB.strokeStyle = 'rgb(225,225,225)';
+    ctxB.lineWidth = 14;
+    ctxB.strokeRect(20, 20, size - 40, size - 40);
+
+    // Deeply carved diamond jaali lattice motif in center
+    ctxA.fillStyle = 'rgb(88,82,76)';
+    ctxB.fillStyle = 'rgb(52,52,52)';
+    ctxR.fillStyle = 'rgb(215,215,215)';
+    const step = 48;
+    for (let y = 64; y < size - 64; y += step) {
+      for (let x = 64; x < size - 64; x += step) {
+        const cx = x + step * 0.5;
+        const cy = y + step * 0.5;
+        const r = 13;
+        for (const ctx of [ctxA, ctxB, ctxR]) {
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - r);
+          ctx.lineTo(cx + r, cy);
+          ctx.lineTo(cx, cy + r);
+          ctx.lineTo(cx - r, cy);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    return {
+      map: this._toTexture(cAlb, { isColor: true }),
+      roughnessMap: this._toTexture(cRough, { isColor: false }),
+      bumpMap: this._toTexture(cBump, { isColor: false, isBump: true })
+    };
   }
 }
