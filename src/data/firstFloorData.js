@@ -231,8 +231,8 @@ export const FIRST_FLOOR_DATA = {
     // West wall (Y = 23.250 to 24.000) has scenic yoga windows
     // Roof slab Z = 31.50 to 32.00, Water Tank Pad Z = 32.00 to 32.60
     // ─────────────────────────────────────────────────────────────────────
-    // Gym Flooring Mat/Floor Platform (dark acoustic gym rubber tile flooring across entire room)
-    { id: 'TER-GYM-FL', box: [-0.750, 14.500, -0.750, 24.000, 22.500, 22.580], type: 'fixture', material: 'M-GYM-RUBBER' },
+    // Gym Flooring Mat/Floor Platform (dark acoustic gym rubber tile flooring across workout zone Y <= 13.73)
+    { id: 'TER-GYM-FL', box: [-0.750, 14.500, -0.750, 13.730, 22.500, 22.580], type: 'fixture', material: 'M-GYM-RUBBER' },
 
     // South Exterior Boundary Wall (full outer perimeter wall along X = -0.75 to 0.00)
     { id: 'TER-GYM-W-S', box: [-0.750, 0.000, -0.750, 24.000, 22.500, 31.500], type: 'wall_ext' },

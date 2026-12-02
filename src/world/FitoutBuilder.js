@@ -4227,20 +4227,20 @@ export class FitoutBuilder {
     const redMat = this._sharedMat('gym_red', () => new THREE.MeshStandardMaterial({ color: 0xc93b2b, roughness: 0.45 }));
     const brassMat = this.materials.get('M-BRASS');
 
-    // A. Floor Zoning: Teak Timber Yoga Wellness Deck (Y: 13.8..23.2, top Z = 22.580*s flush under yoga mats & planter)
+    // A. Floor Zoning: Solid Flush Teak Timber Yoga Wellness Deck (X: 0..14, Y: 13.73..23.25, Z: 22.50..22.58)
     const yogaFloor = new THREE.Mesh(
-      new THREE.BoxGeometry(13.80 * s, 0.016 * s, 9.40 * s),
+      new THREE.BoxGeometry(14.00 * s, 0.080 * s, 9.52 * s),
       teakMat
     );
-    yogaFloor.position.set(7.00 * s, 22.572 * s, -18.50 * s);
+    yogaFloor.position.set(7.00 * s, 22.540 * s, -18.49 * s);
     yogaFloor.receiveShadow = true;
     g.add(yogaFloor);
 
     const dividerStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(13.80 * s, 0.018 * s, 0.14 * s),
+      new THREE.BoxGeometry(14.00 * s, 0.086 * s, 0.14 * s),
       brassMat
     );
-    dividerStrip.position.set(7.00 * s, 22.573 * s, -13.73 * s);
+    dividerStrip.position.set(7.00 * s, 22.543 * s, -13.73 * s);
     g.add(dividerStrip);
 
     // B. Acoustic Warm Teak Wall Slats on South Wall flanking mirror + Mirror Brass Trim + Yoga Stretching Barre
@@ -4674,32 +4674,7 @@ export class FitoutBuilder {
     tray.position.set(22.3 * s, zFl + 1.16 * s, -17.9 * s);
     g.add(tray);
 
-    // 2. EAST-CENTER TERRACE MANICURED LAWN SANCTUARY (X: 31.5..38.3, Y: 15.0..22.5)
-    addLawnBed(31.5, 38.3, 15.0, 22.5);
-
-    // 4 Blooming Corner Shrub Mounds inside the Lawn Bed
-    [
-      [32.2, 15.7, marigoldMat],
-      [37.6, 15.7, roseMat],
-      [32.2, 21.8, violetMat],
-      [37.6, 21.8, whiteFlowerMat]
-    ].forEach(([bx, by, fMat]) => {
-      const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68 * s, 1), leafMat);
-      mound.position.set(bx * s, zFl + 0.48 * s, -by * s);
-      mound.scale.set(1.1, 0.8, 1.1);
-      mound.castShadow = true;
-      g.add(mound);
-      for (let f = 0; f < 5; f++) {
-        const a = (f / 5) * Math.PI * 2;
-        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.11 * s, 6, 6), fMat);
-        fl.position.set(
-          (bx + Math.cos(a) * 0.42) * s,
-          zFl + (0.72 + (f % 2) * 0.14) * s,
-          -(by + Math.sin(a) * 0.42) * s
-        );
-        g.add(fl);
-      }
-    });
+    // (East-Center Terrace fountain and underlying lawn pad removed; open terracotta tile deck extends seamlessly)
 
     // 3. SOUTH PARAPET STEPPED TERRACOTTA GARDEN BED + TRELLIS (X: 31.2..45.2, Y: 0.35..2.05)
     const bedW = 14.0 * s;
